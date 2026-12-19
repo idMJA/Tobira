@@ -45,6 +45,41 @@ object RiotApi {
     private const val RSO_UA =
         "RiotGamesApi/26.3.0.0 rso-authenticator (Android;12.31;SKQ1.211019.001 test-keys;) ritoplus/5.3.0"
 
+    private data class BrowserHints(
+        val userAgent: String,
+        val chUa: String,
+        val mobile: String,
+        val platform: String,
+    )
+
+    private fun browserHints(userAgent: String?): BrowserHints {
+        val ua = userAgent?.takeIf { it.isNotBlank() } ?: WEB_UA
+        val major = Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1) ?: "150"
+        val android = ua.contains("Android", ignoreCase = true)
+        val brand = if (android) "Android WebView" else "Google Chrome"
+        val platform = when {
+            android -> "\"Android\""
+            ua.contains("iPhone", ignoreCase = true) || ua.contains("iPad", ignoreCase = true) -> "\"iOS\""
+            ua.contains("Mac OS X", ignoreCase = true) -> "\"macOS\""
+            else -> "\"Windows\""
+        }
+        return BrowserHints(
+            userAgent = ua,
+            chUa = "\"Not_A Brand\";v=\"8\", \"Chromium\";v=\"$major\", \"$brand\";v=\"$major\"",
+            mobile = if (ua.contains("Mobile", ignoreCase = true)) "?1" else "?0",
+            platform = platform,
+        )
+    }
+
+    private fun Request.Builder.browserHeaders(hints: BrowserHints): Request.Builder =
+        header("accept-language", "en-US,en;q=0.9")
+            .header("cache-control", "no-cache")
+            .header("pragma", "no-cache")
+            .header("user-agent", hints.userAgent)
+            .header("sec-ch-ua", hints.chUa)
+            .header("sec-ch-ua-mobile", hints.mobile)
+            .header("sec-ch-ua-platform", hints.platform)
+
     val SSO_COOKIE_NAMES = listOf("ssid", "clid", "csid", "tdid", "sub", "ccid", "asid")
 
     private fun JSONObject.str(name: String): String? =
@@ -52,6 +87,15 @@ object RiotApi {
 
     private fun cookieHeader(cookies: Map<String, String>): String =
         cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+
+    private fun logFailure(label: String, code: Int, body: String) {
+        val detail = RiotParsing.errorCode(body)
+            ?: body.replace(Regex("\\s+"), " ").take(120)
+        android.util.Log.w("TobiraRiot", "$label HTTP $code: $detail")
+    }
+
+    private fun errorSuffix(body: String): String =
+        RiotParsing.errorCode(body)?.let { " [$it]" }.orEmpty()
 
     fun parseCookieHeader(header: String?): Map<String, String> {
         val out = LinkedHashMap<String, String>()
@@ -66,28 +110,36 @@ object RiotApi {
         return out
     }
 
-    fun fetchUser(accountCookies: Map<String, String>, csrf: String): RiotUser {
+    fun fetchUser(
+        accountCookies: Map<String, String>,
+        csrf: String,
+        userAgent: String? = null,
+    ): RiotUser {
+        val hints = browserHints(userAgent)
         val req = Request.Builder()
             .url("$ACCOUNT_HOST/api/account/v1/user")
+            .browserHeaders(hints)
             .header("accept", "application/json")
-            .header("accept-language", "en-US,en;q=0.9")
-            .header("cache-control", "no-cache")
+            .header("content-type", "application/json")
+            .header("priority", "u=1, i")
+            .header("sec-fetch-dest", "empty")
+            .header("sec-fetch-mode", "cors")
+            .header("sec-fetch-site", "same-origin")
             .header("cookie", cookieHeader(accountCookies))
             .header("csrf-token", csrf)
             .header("origin", ACCOUNT_HOST)
             .header("referer", "$ACCOUNT_HOST/")
-            .header("pragma", "no-cache")
-            .header("user-agent", WEB_UA)
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
+                logFailure("account/user", resp.code, text)
                 val s = LanguageStore.current()
                 if ((resp.code == 401 || resp.code == 403) && "csrf" in text.lowercase()) {
-                    throw RiotAccountSessionException(s.errCsrfRejected)
+                    throw RiotAccountSessionException(s.errCsrfRejected + errorSuffix(text))
                 }
-                throw RiotAccountSessionException(s.riotAccountRejected(resp.code))
+                throw RiotAccountSessionException(s.riotAccountRejected(resp.code) + errorSuffix(text))
             }
             val o = JSONObject(text.ifBlank { "{}" })
             val alias = o.optJSONObject("alias")
@@ -104,29 +156,45 @@ object RiotApi {
         }
     }
 
-    private fun accountApiBuilder(url: String, accountCookies: Map<String, String>, csrf: String): Request.Builder =
-        Request.Builder()
+    private fun accountApiBuilder(
+        url: String,
+        accountCookies: Map<String, String>,
+        csrf: String,
+        userAgent: String?,
+    ): Request.Builder {
+        val hints = browserHints(userAgent)
+        return Request.Builder()
             .url(url)
+            .browserHeaders(hints)
             .header("accept", "application/json")
-            .header("accept-language", "en-US,en;q=0.9")
-            .header("cache-control", "no-cache")
+            .header("content-type", "application/json")
+            .header("priority", "u=1, i")
+            .header("sec-fetch-dest", "empty")
+            .header("sec-fetch-mode", "cors")
+            .header("sec-fetch-site", "same-origin")
             .header("cookie", cookieHeader(accountCookies))
             .header("csrf-token", csrf)
             .header("origin", ACCOUNT_HOST)
             .header("referer", "$ACCOUNT_HOST/")
-            .header("pragma", "no-cache")
-            .header("user-agent", WEB_UA)
+    }
 
     /** Reads the CSRF token Riot embeds in the signed-in account page HTML. */
-    fun fetchCsrfToken(accountCookies: Map<String, String>): String? {
+    fun fetchCsrfToken(accountCookies: Map<String, String>, userAgent: String? = null): String? {
+        val hints = browserHints(userAgent)
         val req = Request.Builder()
             .url("$ACCOUNT_HOST/")
-            .header("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-            .header("accept-language", "en-US,en;q=0.9")
-            .header("cache-control", "no-cache")
+            .browserHeaders(hints)
+            .header(
+                "accept",
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+            )
+            .header("priority", "u=0, i")
+            .header("sec-fetch-dest", "document")
+            .header("sec-fetch-mode", "navigate")
+            .header("sec-fetch-site", "none")
+            .header("sec-fetch-user", "?1")
+            .header("upgrade-insecure-requests", "1")
             .header("cookie", cookieHeader(accountCookies))
-            .header("pragma", "no-cache")
-            .header("user-agent", WEB_UA)
             .get()
             .build()
         return runCatching {
@@ -138,30 +206,63 @@ object RiotApi {
     }
 
     /** Returns the account's MFA factor states, or null when the list could not be read. */
-    fun mfaFactors(accountCookies: Map<String, String>, csrf: String): MfaFactors? {
-        val req = accountApiBuilder(MFA_FACTORS_URL, accountCookies, csrf).get().build()
-        return runCatching {
+    fun mfaFactors(
+        accountCookies: Map<String, String>,
+        csrf: String,
+        userAgent: String? = null,
+    ): MfaFactors? {
+        val req = accountApiBuilder(MFA_FACTORS_URL, accountCookies, csrf, userAgent).get().build()
+        return try {
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                RiotParsing.parseFactors(resp.body?.string().orEmpty())
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    logFailure("mfa/factors", resp.code, text)
+                    if (resp.code == 401 || resp.code == 403) {
+                        val s = LanguageStore.current()
+                        if ("csrf" in text.lowercase()) {
+                            throw RiotAccountSessionException(s.errCsrfRejected + errorSuffix(text))
+                        }
+                        throw RiotAccountSessionException(
+                            s.riotAccountRejected(resp.code) + errorSuffix(text),
+                        )
+                    }
+                    return null
+                }
+                RiotParsing.parseFactors(text)
             }
-        }.getOrNull()
+        } catch (e: RiotAccountSessionException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
-    private fun postEnable(accountCookies: Map<String, String>, csrf: String): Pair<Int, String> {
-        val req = accountApiBuilder(MFA_ENABLE_URL, accountCookies, csrf)
-            .header("content-type", "application/json")
+    private fun postEnable(
+        accountCookies: Map<String, String>,
+        csrf: String,
+        userAgent: String?,
+    ): Pair<Int, String> {
+        val req = accountApiBuilder(MFA_ENABLE_URL, accountCookies, csrf, userAgent)
             .post("{}".toRequestBody(JSON))
             .build()
         client.newCall(req).execute().use { resp -> return resp.code to resp.body?.string().orEmpty() }
     }
 
-    fun disableRiotMobile(accountCookies: Map<String, String>, csrf: String): Boolean {
-        val req = accountApiBuilder("$MFA_FACTORS_URL/riotmobile", accountCookies, csrf)
+    fun disableRiotMobile(
+        accountCookies: Map<String, String>,
+        csrf: String,
+        userAgent: String? = null,
+    ): Boolean {
+        val req = accountApiBuilder("$MFA_FACTORS_URL/riotmobile", accountCookies, csrf, userAgent)
             .delete()
             .build()
         return runCatching {
-            client.newCall(req).execute().use { return@use it.isSuccessful }
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    logFailure("mfa/disable", resp.code, resp.body?.string().orEmpty())
+                }
+                return@use resp.isSuccessful
+            }
         }.getOrElse { false }
     }
 
@@ -173,14 +274,14 @@ object RiotApi {
     private fun enableError(s: moe.mja.tobira.i18n.Strings, code: Int, text: String): Nothing {
         val lower = text.lowercase()
         when {
-            code == 401 || code == 403 -> {
-                if ("csrf" in lower) throw RiotAccountSessionException(s.errCsrfRejected)
-                throw RiotAccountSessionException(s.riotAccountRejected(code))
-            }
+            "csrf" in lower -> throw RiotAccountSessionException(s.errCsrfRejected + errorSuffix(text))
             "thirdparty" in lower || "third party" in lower || "third-party" in lower ||
                 "authenticator" in lower -> error(s.errThirdPartyMfaEnabled)
             "email" in lower -> error(s.errEmailMfaRequired)
             code == 409 || "already" in lower -> error(s.errRiotMobileAlreadyEnabled)
+            code == 401 || code == 403 -> throw RiotAccountSessionException(
+                s.riotAccountRejected(code) + errorSuffix(text),
+            )
             else -> error(s.enableMfaFailed(code))
         }
     }
@@ -195,21 +296,26 @@ object RiotApi {
         accountCookies: Map<String, String>,
         csrf: String,
         allowReplace: Boolean = false,
+        userAgent: String? = null,
     ): String {
         val s = LanguageStore.current()
-        val (code, text) = postEnable(accountCookies, csrf)
+        val (code, text) = postEnable(accountCookies, csrf, userAgent)
         enableSecret(text)?.let { return it }
         val lower = text.lowercase()
         val already = code == 409 || "already" in lower || code in 200..299
-        if (!already) enableError(s, code, text)
+        if (!already) {
+            logFailure("mfa/enable", code, text)
+            enableError(s, code, text)
+        }
         if (!allowReplace) throw RiotMobileReplaceRequiredException()
-        if (!disableRiotMobile(accountCookies, csrf)) error(s.errRiotMobileDisableFailed)
-        val (retryCode, retryText) = postEnable(accountCookies, csrf)
+        if (!disableRiotMobile(accountCookies, csrf, userAgent)) error(s.errRiotMobileDisableFailed)
+        val (retryCode, retryText) = postEnable(accountCookies, csrf, userAgent)
         enableSecret(retryText)?.let { return it }
         val retryLower = retryText.lowercase()
         if (retryCode == 409 || "already" in retryLower || retryCode in 200..299) {
             error(s.errRiotMobileAlreadyEnabled)
         }
+        logFailure("mfa/enable retry", retryCode, retryText)
         enableError(s, retryCode, retryText)
     }
 

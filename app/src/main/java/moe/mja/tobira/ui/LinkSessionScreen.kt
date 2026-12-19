@@ -205,6 +205,7 @@ fun LinkSessionScreen(
     }
     val webViewRef = remember { arrayOfNulls<WebView>(1) }
     webViewRef[0] = webView
+    val apiUserAgent = remember(webView) { webView.settings.userAgentString }
 
     fun reloadLogin() {
         if (busy || finished) return
@@ -285,7 +286,13 @@ fun LinkSessionScreen(
             val now = SystemClock.elapsedRealtime()
             if (now - lastProbe < 1000L) continue
             lastProbe = now
-            val csrf = RiotController.fetchCsrf(accountJar) ?: pageCsrf.get()
+            val currentUrl = webView.url.orEmpty()
+            val onAccountPage = currentUrl.startsWith("https://account.riotgames.com") &&
+                !currentUrl.contains("/log-in") &&
+                !currentUrl.contains("/login") &&
+                !currentUrl.contains("/oauth2/")
+            val csrf = RiotController.fetchCsrf(accountJar, apiUserAgent)
+                ?: pageCsrf.get()?.takeIf { onAccountPage }
             if (csrf == null) {
                 showWaitingStatus()
                 continue
@@ -295,9 +302,23 @@ fun LinkSessionScreen(
             pageError = null
             status = if (enrolling) s.enrollingStatus else s.linkingStatus
             val result = if (accountId == null) {
-                RiotController.enrollAccount(context, accountJar, csrf, sso, replaceExisting)
+                RiotController.enrollAccount(
+                    context,
+                    accountJar,
+                    csrf,
+                    sso,
+                    replaceExisting,
+                    userAgent = apiUserAgent,
+                )
             } else {
-                RiotController.linkSession(context, accountId, accountJar, csrf, sso)
+                RiotController.linkSession(
+                    context,
+                    accountId,
+                    accountJar,
+                    csrf,
+                    sso,
+                    userAgent = apiUserAgent,
+                )
             }
             if (result.isSuccess) {
                 finished = true
@@ -309,11 +330,11 @@ fun LinkSessionScreen(
             if (error is RiotMobileReplaceRequiredException) {
                 needsReplace = true
                 status = s.replaceRiotMobilePrompt
-            } else if (error is RiotAccountSessionException && transientFailures < 2) {
+            } else if (error is RiotAccountSessionException && transientFailures < 10) {
                 transientFailures++
                 pageError = null
                 status = if (enrolling) s.enrollPrompt else s.signInPrompt
-                delay(700)
+                delay(1000)
             } else {
                 failed = true
                 status = error?.message ?: s.linkFailed

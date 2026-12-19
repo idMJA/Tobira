@@ -24,13 +24,17 @@ object RiotController {
     // stored cookies would invalidate each other.
     private val mintMutex = Mutex()
 
-    suspend fun fetchCsrf(accountCookies: Map<String, String>): String? =
-        withContext(Dispatchers.IO) { RiotApi.fetchCsrfToken(accountCookies) }
+    suspend fun fetchCsrf(accountCookies: Map<String, String>, userAgent: String? = null): String? =
+        withContext(Dispatchers.IO) { RiotApi.fetchCsrfToken(accountCookies, userAgent) }
 
-    private fun resolveCsrf(accountCookies: Map<String, String>, csrf: String): String {
+    private fun resolveCsrf(
+        accountCookies: Map<String, String>,
+        csrf: String,
+        userAgent: String?,
+    ): String {
         if (csrf.isNotBlank()) return csrf
         val s = LanguageStore.current()
-        return RiotApi.fetchCsrfToken(accountCookies)
+        return RiotApi.fetchCsrfToken(accountCookies, userAgent)
             ?: accountCookies["a12l-csrf-prod"]?.takeIf { it.isNotBlank() }
             ?: throw RiotAccountSessionException(s.errAccountSession)
     }
@@ -41,11 +45,12 @@ object RiotController {
         accountCookies: Map<String, String>,
         csrf: String,
         sso: Map<String, String>,
+        userAgent: String? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val s = LanguageStore.current()
-            val token = resolveCsrf(accountCookies, csrf)
-            val user = RiotApi.fetchUser(accountCookies, token)
+            val token = resolveCsrf(accountCookies, csrf, userAgent)
+            val user = RiotApi.fetchUser(accountCookies, token, userAgent)
             val mint = RiotApi.mintAccessToken(sso) ?: error(s.linkRejected)
             val exp = RiotApi.jwtExpiry(mint.token)
             val display = user.displayName.ifBlank { s.defaultRiotAccount }
@@ -83,26 +88,27 @@ object RiotController {
         csrf: String,
         sso: Map<String, String>,
         replaceExisting: Boolean = false,
+        userAgent: String? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val s = LanguageStore.current()
-            val token = resolveCsrf(accountCookies, csrf)
-            val user = RiotApi.fetchUser(accountCookies, token)
+            val token = resolveCsrf(accountCookies, csrf, userAgent)
+            val user = RiotApi.fetchUser(accountCookies, token, userAgent)
             val puuid = user.puuid
             val vault = VaultStore.data.value
             val existing = if (puuid == null) null else vault.accounts.firstOrNull { a ->
                 a.puuid == puuid || vault.sessions[a.id]?.puuid == puuid
             }
             if (existing != null) error(s.errAccountAlreadyAdded)
-            val mint = RiotApi.mintAccessToken(sso) ?: error(s.linkRejected)
-            val exp = RiotApi.jwtExpiry(mint.token)
-            val factors = RiotApi.mfaFactors(accountCookies, token)
+            val factors = RiotApi.mfaFactors(accountCookies, token, userAgent)
             if (factors?.emailEnabled == false) error(s.errEmailMfaRequired)
             if (factors?.riotMobileEnabled == true && !replaceExisting) {
                 throw RiotMobileReplaceRequiredException()
             }
+            // Enable the factor before minting the RSO token: minting rotates the SSO cookies,
+            // and enabling must use the freshly signed-in account session.
             val secret = try {
-                RiotApi.enableRiotMobile(accountCookies, token, allowReplace = replaceExisting)
+                RiotApi.enableRiotMobile(accountCookies, token, allowReplace = replaceExisting, userAgent = userAgent)
             } catch (e: RiotMobileReplaceRequiredException) {
                 if (factors?.riotMobileEnabled == false && factors.thirdPartyEnabled) {
                     error(s.errThirdPartyMfaEnabled)
@@ -111,6 +117,24 @@ object RiotController {
             }
             val id = UUID.randomUUID().toString()
             val display = user.displayName.ifBlank { s.defaultRiotAccount }
+            val mint = RiotApi.mintAccessToken(sso)
+            if (mint == null) {
+                // The factor already exists on Riot's side; keep its seed even when the session
+                // could not be linked, so the account can still generate codes and be relinked.
+                VaultStore.update { v ->
+                    val account = Account(
+                        id = id,
+                        label = display,
+                        secret = secret,
+                        puuid = puuid,
+                        riotId = display,
+                        riotMobileActive = false,
+                    )
+                    v.copy(accounts = v.accounts + account)
+                }
+                return@runCatching s.enrolledInactive(display, s.sessionNotLinked)
+            }
+            val exp = RiotApi.jwtExpiry(mint.token)
             VaultStore.update { v ->
                 val account = Account(
                     id = id,

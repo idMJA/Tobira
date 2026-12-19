@@ -22,6 +22,16 @@ class RiotParsingTest {
     }
 
     @Test
+    fun extractsRiotErrorCode() {
+        assertEquals(
+            "invalid_csrf_token",
+            RiotParsing.errorCode("""{"httpStatus":403,"errorCode":"invalid_csrf_token"}"""),
+        )
+        assertNull(RiotParsing.errorCode("""{"httpStatus":403}"""))
+        assertNull(RiotParsing.errorCode("not json"))
+    }
+
+    @Test
     fun parsesFactorArrayAndWrapper() {
         val array = """
             [

@@ -26,6 +26,9 @@ object RiotParsing {
         return null
     }
 
+    fun errorCode(body: String): String? =
+        runCatching { JSONObject(body).optString("errorCode").takeIf { it.isNotBlank() } }.getOrNull()
+
     fun parseFactors(text: String): MfaFactors? {
         val root = runCatching { JSONTokener(text).nextValue() }.getOrNull() ?: return null
         val items: JSONArray = when (root) {
