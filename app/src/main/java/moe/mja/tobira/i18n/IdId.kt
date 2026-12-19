@@ -30,7 +30,7 @@ object IdId : Strings {
     override val qrSignInSubtitle = "Setujui login di perangkat lain"
     override val addAccountTitle = "Tambah akun Riot"
     override val addAccountHelper =
-        "Login untuk mendaftarkan Riot Mobile otomatis. Kalau Riot Mobile sudah aktif di perangkat lain, tempel kuncinya."
+        "Login untuk mendaftarkan Riot Mobile otomatis. Kalau Riot Mobile sudah aktif di perangkat lain, Anda bisa menggantinya atau menempel kuncinya."
     override val webLoginButton = "Login dengan akun Riot"
     override val addManualButton = "Tempel kunci dari perangkat lain"
     override val manualTitle = "Tambah dari perangkat lain"
@@ -65,7 +65,12 @@ object IdId : Strings {
     override val loadingPage = "Memuat halaman Riot..."
     override fun loadingPagePct(p: Int) = "Memuat halaman Riot... $p%"
     override val signInPrompt = "Silakan login dengan akun Riot Anda di bawah."
-    override val enrollPrompt = "Silakan login di bawah. Tobira akan mengaktifkan Riot Mobile otomatis."
+    override val enrollPrompt = "Silakan login di bawah. Tobira akan menyiapkan Riot Mobile otomatis."
+    override val replaceRiotMobilePrompt = "Riot Mobile sudah aktif di akun ini. Pilih Ganti untuk memindahkannya ke Tobira."
+    override val replaceRiotMobileTitle = "Ganti Riot Mobile?"
+    override val replaceRiotMobileText =
+        "Riot Mobile sudah aktif di akun ini. Menggantinya memberi Tobira kunci baru dan menonaktifkan pengaturan Riot Mobile lama, termasuk di perangkat lain."
+    override val replaceRiotMobileConfirm = "Ganti"
     override val linkingStatus = "Menautkan sesi & mengaktifkan Riot Mobile..."
     override val enrollingStatus = "Mengaktifkan Riot Mobile & menautkan sesi..."
     override val linkFailed = "Gagal menautkan sesi"
@@ -106,10 +111,16 @@ object IdId : Strings {
     override val errEmailMfaRequired =
         "Verifikasi email (MFA) harus aktif dulu. Buka account.riotgames.com → Security → Multi-factor authentication, aktifkan verifikasi email, lalu coba lagi."
     override val errRiotMobileAlreadyEnabled =
-        "Riot Mobile sudah aktif di akun ini. Gunakan “Tempel kunci dari perangkat lain” untuk menambahkannya, atau matikan dulu di pengaturan akun Riot lalu login lagi."
+        "Riot Mobile sudah aktif di akun ini. Ketuk Coba lagi lalu pilih Ganti, atau gunakan “Tempel kunci dari perangkat lain”."
+    override val errThirdPartyMfaEnabled =
+        "Riot menolak menambahkan Riot Mobile selama aplikasi Authenticator aktif. Matikan aplikasi Authenticator di pengaturan akun Riot, lalu coba lagi."
+    override val errRiotMobileDisableFailed =
+        "Riot menolak mematikan pengaturan Riot Mobile yang lama. Matikan dulu di pengaturan akun Riot, lalu coba lagi."
+    override val errAccountSession =
+        "Tidak bisa membaca halaman akun Riot. Login lagi dan tunggu halaman akun selesai dimuat."
+    override val errCsrfRejected =
+        "Riot menolak token keamanan halaman akun. Login lagi lalu coba sekali lagi."
     override fun enableMfaFailed(code: Int) = "Gagal mengaktifkan Riot Mobile (HTTP $code)"
-    override val errNoSecret =
-        "Riot tidak mengembalikan kunci Riot Mobile. Mungkin Riot Mobile sudah aktif di akun ini; tambahkan dengan “Tempel kunci dari perangkat lain”."
     override val errAccountAlreadyAdded =
         "Akun Riot ini sudah ada di brankas. Geser akunnya ke kiri untuk menautkan atau mengaktifkan sesi."
     override val unknownError = "Terjadi kesalahan"

@@ -24,6 +24,17 @@ object RiotController {
     // stored cookies would invalidate each other.
     private val mintMutex = Mutex()
 
+    suspend fun fetchCsrf(accountCookies: Map<String, String>): String? =
+        withContext(Dispatchers.IO) { RiotApi.fetchCsrfToken(accountCookies) }
+
+    private fun resolveCsrf(accountCookies: Map<String, String>, csrf: String): String {
+        if (csrf.isNotBlank()) return csrf
+        val s = LanguageStore.current()
+        return RiotApi.fetchCsrfToken(accountCookies)
+            ?: accountCookies["a12l-csrf-prod"]?.takeIf { it.isNotBlank() }
+            ?: throw RiotAccountSessionException(s.errAccountSession)
+    }
+
     suspend fun linkSession(
         context: Context,
         accountId: String,
@@ -33,7 +44,8 @@ object RiotController {
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val s = LanguageStore.current()
-            val user = RiotApi.fetchUser(accountCookies, csrf)
+            val token = resolveCsrf(accountCookies, csrf)
+            val user = RiotApi.fetchUser(accountCookies, token)
             val mint = RiotApi.mintAccessToken(sso) ?: error(s.linkRejected)
             val exp = RiotApi.jwtExpiry(mint.token)
             val display = user.displayName.ifBlank { s.defaultRiotAccount }
@@ -70,20 +82,33 @@ object RiotController {
         accountCookies: Map<String, String>,
         csrf: String,
         sso: Map<String, String>,
+        replaceExisting: Boolean = false,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val s = LanguageStore.current()
-            val user = RiotApi.fetchUser(accountCookies, csrf)
+            val token = resolveCsrf(accountCookies, csrf)
+            val user = RiotApi.fetchUser(accountCookies, token)
             val puuid = user.puuid
             val vault = VaultStore.data.value
             val existing = if (puuid == null) null else vault.accounts.firstOrNull { a ->
                 a.puuid == puuid || vault.sessions[a.id]?.puuid == puuid
             }
             if (existing != null) error(s.errAccountAlreadyAdded)
-            if (RiotApi.emailMfaEnabled(accountCookies, csrf) == false) error(s.errEmailMfaRequired)
-            val secret = RiotApi.enableRiotMobile(accountCookies, csrf)
             val mint = RiotApi.mintAccessToken(sso) ?: error(s.linkRejected)
             val exp = RiotApi.jwtExpiry(mint.token)
+            val factors = RiotApi.mfaFactors(accountCookies, token)
+            if (factors?.emailEnabled == false) error(s.errEmailMfaRequired)
+            if (factors?.riotMobileEnabled == true && !replaceExisting) {
+                throw RiotMobileReplaceRequiredException()
+            }
+            val secret = try {
+                RiotApi.enableRiotMobile(accountCookies, token, allowReplace = replaceExisting)
+            } catch (e: RiotMobileReplaceRequiredException) {
+                if (factors?.riotMobileEnabled == false && factors.thirdPartyEnabled) {
+                    error(s.errThirdPartyMfaEnabled)
+                }
+                throw e
+            }
             val id = UUID.randomUUID().toString()
             val display = user.displayName.ifBlank { s.defaultRiotAccount }
             VaultStore.update { v ->
@@ -105,8 +130,8 @@ object RiotController {
                 )
                 v.copy(accounts = v.accounts + account, sessions = v.sessions + (id to session))
             }
-            PushManager.sync(context)
             val activation = activateRiotMobile(id)
+            PushManager.sync(context)
             if (activation.isSuccess) s.enrolledActive(display)
             else s.enrolledInactive(display, activation.exceptionOrNull()?.message ?: s.unknownError)
         }
@@ -123,20 +148,23 @@ object RiotController {
             val account = VaultStore.data.value.accounts.firstOrNull { it.id == accountId }
                 ?: error(s.accountNotFound)
             val token = ensureAccessToken(accountId) ?: error(s.sessionNotLinked)
-            val code = RiotApi.verifyRiotMobile(
+            val result = RiotApi.verifyRiotMobile(
                 accessToken = token,
                 seedBase32 = account.secret,
                 device = "Tobira (${android.os.Build.MODEL})",
             )
-            when (code) {
-                in 200..299, 409 -> {
+            when {
+                result.accepted -> {
                     setRiotMobileActive(accountId, true)
-                    if (code == 409) s.alreadyActive(account.label)
-                    else s.activated(account.label)
+                    s.activated(account.label)
+                }
+                result.code == 409 -> {
+                    setRiotMobileActive(accountId, true)
+                    s.alreadyActive(account.label)
                 }
                 else -> {
                     setRiotMobileActive(accountId, false)
-                    error(s.activationRejected(code))
+                    error(s.activationRejected(result.code))
                 }
             }
         }
@@ -202,18 +230,18 @@ object RiotController {
                     active = null,
                 )
             }
-            val code = runCatching {
+            val result = runCatching {
                 RiotApi.verifyRiotMobile(token, account.secret, "Tobira (${android.os.Build.MODEL})")
             }.getOrNull()
-            when (code) {
-                null -> AccountValidation(checked = false, valid = null, session = refreshed, active = null)
-                in 200..299, 409 -> AccountValidation(
+            when {
+                result == null -> AccountValidation(checked = false, valid = null, session = refreshed, active = null)
+                result.accepted || result.code == 409 -> AccountValidation(
                     checked = true,
                     valid = true,
                     session = refreshed,
                     active = true,
                 )
-                400, 401 -> AccountValidation(
+                result.code in 200..299 || result.code == 400 || result.code == 401 -> AccountValidation(
                     checked = true,
                     valid = false,
                     session = refreshed,

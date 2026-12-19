@@ -30,7 +30,7 @@ object EnUs : Strings {
     override val qrSignInSubtitle = "Approve a sign-in on another device"
     override val addAccountTitle = "Add Riot account"
     override val addAccountHelper =
-        "Log in to enroll Riot Mobile automatically. If Riot Mobile is already active on another device, paste its key instead."
+        "Log in to enroll Riot Mobile automatically. If Riot Mobile is already active on another device, you can replace it or paste its key instead."
     override val webLoginButton = "Log in with Riot account"
     override val addManualButton = "Paste key from another device"
     override val manualTitle = "Add from another device"
@@ -66,7 +66,12 @@ object EnUs : Strings {
     override val loadingPage = "Loading Riot page..."
     override fun loadingPagePct(p: Int) = "Loading Riot page... $p%"
     override val signInPrompt = "Sign in with your Riot account below."
-    override val enrollPrompt = "Sign in below. Tobira will enable Riot Mobile automatically."
+    override val enrollPrompt = "Sign in below. Tobira will set up Riot Mobile automatically."
+    override val replaceRiotMobilePrompt = "Riot Mobile is already active on this account. Choose Replace to move it to Tobira."
+    override val replaceRiotMobileTitle = "Replace Riot Mobile?"
+    override val replaceRiotMobileText =
+        "Riot Mobile is already active on this account. Replacing it gives Tobira a new key and disables the old Riot Mobile setup, including on other devices."
+    override val replaceRiotMobileConfirm = "Replace"
     override val linkingStatus = "Linking session & activating Riot Mobile..."
     override val enrollingStatus = "Enabling Riot Mobile & linking session..."
     override val linkFailed = "Failed to link session"
@@ -107,10 +112,16 @@ object EnUs : Strings {
     override val errEmailMfaRequired =
         "Email MFA must be enabled first. Open account.riotgames.com → Security → Multi-factor authentication, turn on email verification, then try again."
     override val errRiotMobileAlreadyEnabled =
-        "Riot Mobile is already active on this account. Use “Paste key from another device” to add it, or turn it off in Riot account settings and log in again."
+        "Riot Mobile is already active on this account. Tap Try again and choose Replace, or use “Paste key from another device”."
+    override val errThirdPartyMfaEnabled =
+        "Riot refused to add Riot Mobile while the Authenticator app is active. Turn off the Authenticator app in Riot account settings, then try again."
+    override val errRiotMobileDisableFailed =
+        "Riot refused to turn off the existing Riot Mobile setup. Turn it off in Riot account settings, then try again."
+    override val errAccountSession =
+        "Could not read the Riot account page. Sign in again and wait for the account page to finish loading."
+    override val errCsrfRejected =
+        "Riot rejected the account page security token. Sign in again and try once more."
     override fun enableMfaFailed(code: Int) = "Failed to enable Riot Mobile (HTTP $code)"
-    override val errNoSecret =
-        "Riot did not return a Riot Mobile key. Riot Mobile may already be active on this account; add it with “Paste key from another device”."
     override val errAccountAlreadyAdded =
         "This Riot account is already in the vault. Swipe its account left to link or activate the session."
     override val unknownError = "Something went wrong"

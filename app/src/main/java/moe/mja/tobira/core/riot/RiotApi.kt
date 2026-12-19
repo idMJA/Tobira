@@ -8,9 +8,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 import java.util.concurrent.TimeUnit
 
 data class RiotUser(val puuid: String?, val displayName: String)
@@ -18,6 +16,12 @@ data class RiotUser(val puuid: String?, val displayName: String)
 data class MintResult(val token: String, val sso: Map<String, String>)
 
 data class QrSessionInfo(val lat: Double?, val lon: Double?, val timestampMs: Long?)
+
+data class MfaVerifyResult(val code: Int, val accepted: Boolean)
+
+class RiotMobileReplaceRequiredException : Exception()
+
+class RiotAccountSessionException(message: String) : Exception(message)
 
 object RiotApi {
     private val JSON = "application/json; charset=utf-8".toMediaType()
@@ -37,7 +41,7 @@ object RiotApi {
     private const val MFA_ENABLE_URL = "$ACCOUNT_HOST/api/mfa/v2/factors/riotmobile/enable"
 
     private const val WEB_UA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
     private const val RSO_UA =
         "RiotGamesApi/26.3.0.0 rso-authenticator (Android;12.31;SKQ1.211019.001 test-keys;) ritoplus/5.3.0"
 
@@ -77,8 +81,15 @@ object RiotApi {
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error(LanguageStore.current().riotAccountRejected(resp.code))
-            val o = JSONObject(resp.body?.string() ?: "{}")
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                val s = LanguageStore.current()
+                if ((resp.code == 401 || resp.code == 403) && "csrf" in text.lowercase()) {
+                    throw RiotAccountSessionException(s.errCsrfRejected)
+                }
+                throw RiotAccountSessionException(s.riotAccountRejected(resp.code))
+            }
+            val o = JSONObject(text.ifBlank { "{}" })
             val alias = o.optJSONObject("alias")
             val game = alias?.str("game_name")
             val tag = alias?.str("tag_line")
@@ -106,57 +117,100 @@ object RiotApi {
             .header("pragma", "no-cache")
             .header("user-agent", WEB_UA)
 
-    /** Returns whether email MFA is enabled, or null when the factors list could not be read. */
-    fun emailMfaEnabled(accountCookies: Map<String, String>, csrf: String): Boolean? {
-        val req = accountApiBuilder(MFA_FACTORS_URL, accountCookies, csrf).get().build()
+    /** Reads the CSRF token Riot embeds in the signed-in account page HTML. */
+    fun fetchCsrfToken(accountCookies: Map<String, String>): String? {
+        val req = Request.Builder()
+            .url("$ACCOUNT_HOST/")
+            .header("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("accept-language", "en-US,en;q=0.9")
+            .header("cache-control", "no-cache")
+            .header("cookie", cookieHeader(accountCookies))
+            .header("pragma", "no-cache")
+            .header("user-agent", WEB_UA)
+            .get()
+            .build()
         return runCatching {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                val text = resp.body?.string().orEmpty()
-                val root = JSONTokener(text).nextValue()
-                val items: JSONArray = when (root) {
-                    is JSONArray -> root
-                    is JSONObject -> root.optJSONArray("factors") ?: return@use false
-                    else -> return@use null
-                }
-                for (i in 0 until items.length()) {
-                    val f = items.optJSONObject(i) ?: continue
-                    if (f.optString("factor").equals("email", ignoreCase = true)) {
-                        return@use f.optString("status").equals("enabled", ignoreCase = true)
-                    }
-                }
-                false
+                RiotParsing.parseCsrfToken(resp.body?.string().orEmpty())
             }
         }.getOrNull()
     }
 
-    /**
-     * Enrols Riot Mobile MFA over an authenticated account.riotgames.com session and returns the
-     * freshly generated TOTP seed. Riot only returns a secret while no Riot Mobile factor is active.
-     */
-    fun enableRiotMobile(accountCookies: Map<String, String>, csrf: String): String {
-        val s = LanguageStore.current()
+    /** Returns the account's MFA factor states, or null when the list could not be read. */
+    fun mfaFactors(accountCookies: Map<String, String>, csrf: String): MfaFactors? {
+        val req = accountApiBuilder(MFA_FACTORS_URL, accountCookies, csrf).get().build()
+        return runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                RiotParsing.parseFactors(resp.body?.string().orEmpty())
+            }
+        }.getOrNull()
+    }
+
+    private fun postEnable(accountCookies: Map<String, String>, csrf: String): Pair<Int, String> {
         val req = accountApiBuilder(MFA_ENABLE_URL, accountCookies, csrf)
             .header("content-type", "application/json")
-            .post(ByteArray(0).toRequestBody(JSON))
+            .post("{}".toRequestBody(JSON))
             .build()
-        client.newCall(req).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
-            val secret = runCatching { JSONObject(text).str("secret") }.getOrNull()
-            if (!secret.isNullOrBlank() && Base32.isValid(secret)) return Base32.clean(secret)
-            if (!resp.isSuccessful) {
-                val lower = text.lowercase()
-                when {
-                    resp.code == 401 || resp.code == 403 -> error(s.sessionExpiredRelink)
-                    "email" in lower -> error(s.errEmailMfaRequired)
-                    resp.code == 409 || "already" in lower || "enabled" in lower ->
-                        error(s.errRiotMobileAlreadyEnabled)
-                    else -> error(s.enableMfaFailed(resp.code))
-                }
+        client.newCall(req).execute().use { resp -> return resp.code to resp.body?.string().orEmpty() }
+    }
+
+    fun disableRiotMobile(accountCookies: Map<String, String>, csrf: String): Boolean {
+        val req = accountApiBuilder("$MFA_FACTORS_URL/riotmobile", accountCookies, csrf)
+            .delete()
+            .build()
+        return runCatching {
+            client.newCall(req).execute().use { return@use it.isSuccessful }
+        }.getOrElse { false }
+    }
+
+    private fun enableSecret(text: String): String? {
+        val secret = runCatching { JSONObject(text).str("secret") }.getOrNull()
+        return secret?.takeIf { it.isNotBlank() && Base32.isValid(it) }?.let(Base32::clean)
+    }
+
+    private fun enableError(s: moe.mja.tobira.i18n.Strings, code: Int, text: String): Nothing {
+        val lower = text.lowercase()
+        when {
+            code == 401 || code == 403 -> {
+                if ("csrf" in lower) throw RiotAccountSessionException(s.errCsrfRejected)
+                throw RiotAccountSessionException(s.riotAccountRejected(code))
             }
-            // 2xx without a secret: Riot only omits it when a Riot Mobile factor is already active.
-            error(s.errNoSecret)
+            "thirdparty" in lower || "third party" in lower || "third-party" in lower ||
+                "authenticator" in lower -> error(s.errThirdPartyMfaEnabled)
+            "email" in lower -> error(s.errEmailMfaRequired)
+            code == 409 || "already" in lower -> error(s.errRiotMobileAlreadyEnabled)
+            else -> error(s.enableMfaFailed(code))
         }
+    }
+
+    /**
+     * Enrols Riot Mobile MFA over an authenticated account.riotgames.com session and returns the
+     * freshly generated TOTP seed. When Riot Mobile is already active, [allowReplace] must be set
+     * after the user confirms; Riot may rotate the secret directly, otherwise the old factor is
+     * removed first and enrolment is retried.
+     */
+    fun enableRiotMobile(
+        accountCookies: Map<String, String>,
+        csrf: String,
+        allowReplace: Boolean = false,
+    ): String {
+        val s = LanguageStore.current()
+        val (code, text) = postEnable(accountCookies, csrf)
+        enableSecret(text)?.let { return it }
+        val lower = text.lowercase()
+        val already = code == 409 || "already" in lower || code in 200..299
+        if (!already) enableError(s, code, text)
+        if (!allowReplace) throw RiotMobileReplaceRequiredException()
+        if (!disableRiotMobile(accountCookies, csrf)) error(s.errRiotMobileDisableFailed)
+        val (retryCode, retryText) = postEnable(accountCookies, csrf)
+        enableSecret(retryText)?.let { return it }
+        val retryLower = retryText.lowercase()
+        if (retryCode == 409 || "already" in retryLower || retryCode in 200..299) {
+            error(s.errRiotMobileAlreadyEnabled)
+        }
+        enableError(s, retryCode, retryText)
     }
 
     fun mintAccessToken(sso: Map<String, String>): MintResult? {
@@ -288,7 +342,7 @@ object RiotApi {
         accessToken: String,
         seedBase32: String,
         device: String,
-    ): Int {
+    ): MfaVerifyResult {
         val body = JSONObject()
             .put("device", device)
             .put("otp", Totp.code(seedBase32, System.currentTimeMillis() / 1000))
@@ -300,7 +354,10 @@ object RiotApi {
             .header("Accept", "application/json")
             .post(body.toRequestBody(JSON))
             .build()
-        client.newCall(req).execute().use { return it.code }
+        client.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            return MfaVerifyResult(resp.code, RiotParsing.verifyAccepted(resp.code, text))
+        }
     }
 
     fun respondMfa(

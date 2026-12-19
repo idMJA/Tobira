@@ -10,10 +10,12 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,22 +51,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import java.util.concurrent.atomic.AtomicReference
+import moe.mja.tobira.core.riot.RiotAccountSessionException
 import moe.mja.tobira.core.riot.RiotApi
 import moe.mja.tobira.core.riot.RiotController
+import moe.mja.tobira.core.riot.RiotMobileReplaceRequiredException
 import moe.mja.tobira.i18n.LocalStrings
 
 private const val REMEMBER_JS = """
-(() => {
-  if (window.top !== window || window.__rso_remember) return;
-  window.__rso_remember = true;
-  let tries = 0;
-  const timer = setInterval(() => {
-    if (tries >= 40) return clearInterval(timer);
-    const el = document.getElementById('rememberme');
-    if (!el || el.checked) return;
-    if (el.closest('[data-testid="mfa-rememberme-checkbox"]')) return;
-    tries++;
-    el.click();
+(function() {
+  if (window.top !== window || window.__tobiraRemember) return;
+  window.__tobiraRemember = true;
+  var attempt = 0;
+  var timer = setInterval(function() {
+    if (attempt++ > 40) {
+      clearInterval(timer);
+      return;
+    }
+    var box = document.getElementById('rememberme');
+    if (!box || box.checked) return;
+    if (box.closest && box.closest('[data-testid="mfa-rememberme-checkbox"]')) return;
+    box.click();
   }, 500);
 })();
 """
@@ -95,6 +103,10 @@ fun LinkSessionScreen(
     var attempt by remember { mutableIntStateOf(0) }
     var webReady by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
+    var needsReplace by remember { mutableStateOf(false) }
+    var replaceDeclined by remember { mutableStateOf(false) }
+    var replaceExisting by remember { mutableStateOf(false) }
+    val pageCsrf = remember { AtomicReference<String?>(null) }
 
     val webView = remember {
         WebView(context).apply {
@@ -129,19 +141,37 @@ fun LinkSessionScreen(
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): WebResourceResponse? {
+                    val url = request?.url ?: return null
+                    if (url.host == "account.riotgames.com") {
+                        val headers = request.requestHeaders ?: emptyMap()
+                        val token = headers.entries.firstOrNull { (key, _) ->
+                            key.equals("csrf-token", ignoreCase = true) ||
+                                key.equals("x-csrf-token", ignoreCase = true)
+                        }?.value
+                        if (!token.isNullOrBlank()) pageCsrf.set(token)
+                    }
+                    return null
+                }
+
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     pageError = null
                     progress = 0
                     pageLoadStartedAt = SystemClock.elapsedRealtime()
                     if (debuggable) Log.d("TobiraWeb", "start $url")
-                    if (!busy) status = s.loadingPage
+                    if (!busy && !failed && !needsReplace && !replaceDeclined) status = s.loadingPage
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (debuggable) Log.d("TobiraWeb", "finish $url")
                     pageLoadStartedAt = 0L
                     progress = 100
-                    if (!busy) status = if (enrolling) s.enrollPrompt else s.signInPrompt
+                    if (!busy && !failed && !needsReplace && !replaceDeclined) {
+                        status = if (enrolling) s.enrollPrompt else s.signInPrompt
+                    }
                     if (url != null && url.contains("riotgames.com")) {
                         view?.evaluateJavascript(REMEMBER_JS, null)
                     }
@@ -180,6 +210,10 @@ fun LinkSessionScreen(
         if (busy || finished) return
         pageError = null
         failed = false
+        needsReplace = false
+        replaceDeclined = false
+        replaceExisting = false
+        pageCsrf.set(null)
         progress = 0
         pageLoadStartedAt = SystemClock.elapsedRealtime()
         status = s.loadingPage
@@ -216,40 +250,52 @@ fun LinkSessionScreen(
     val resumed = rememberResumed()
     LaunchedEffect(attempt, resumed) {
         if (!resumed) return@LaunchedEffect
+        var lastProbe = 0L
+        var transientFailures = 0
         while (isActive && !finished) {
             delay(400)
+            if (needsReplace || replaceDeclined) continue
             val cm = CookieManager.getInstance()
             val accountJar = RiotApi.parseCookieHeader(cm.getCookie("https://account.riotgames.com"))
             val authJar = RiotApi.parseCookieHeader(cm.getCookie("https://auth.riotgames.com"))
-            val csrf = accountJar["a12l-csrf-prod"]
             val sso = LinkedHashMap<String, String>()
             for (name in RiotApi.SSO_COOKIE_NAMES) {
                 val v = authJar[name] ?: accountJar[name] ?: continue
                 if (v.isNotEmpty()) sso[name] = v
             }
-            if (csrf == null || sso["ssid"] == null) {
-                if (!busy && !failed) {
-                    val startedAt = pageLoadStartedAt
-                    if (pageError == null && startedAt > 0L && SystemClock.elapsedRealtime() - startedAt > 25_000L) {
-                        pageError = s.pageTooSlow
-                    }
-                    val prompt = if (enrolling) s.enrollPrompt else s.signInPrompt
-                    status = when {
-                        pageError != null -> pageError!!
-                        progress in 1..99 -> s.loadingPagePct(progress)
-                        progress >= 100 -> prompt
-                        else -> s.loadingPage
-                    }
+            fun showWaitingStatus() {
+                if (busy || failed) return
+                val startedAt = pageLoadStartedAt
+                if (pageError == null && startedAt > 0L && SystemClock.elapsedRealtime() - startedAt > 25_000L) {
+                    pageError = s.pageTooSlow
                 }
+                val prompt = if (enrolling) s.enrollPrompt else s.signInPrompt
+                status = when {
+                    pageError != null -> pageError!!
+                    progress in 1..99 -> s.loadingPagePct(progress)
+                    progress >= 100 -> prompt
+                    else -> s.loadingPage
+                }
+            }
+            if (sso["ssid"] == null || accountJar.isEmpty()) {
+                showWaitingStatus()
                 continue
             }
             if (failed) continue
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastProbe < 1000L) continue
+            lastProbe = now
+            val csrf = RiotController.fetchCsrf(accountJar) ?: pageCsrf.get()
+            if (csrf == null) {
+                showWaitingStatus()
+                continue
+            }
             busy = true
             failed = false
             pageError = null
             status = if (enrolling) s.enrollingStatus else s.linkingStatus
             val result = if (accountId == null) {
-                RiotController.enrollAccount(context, accountJar, csrf, sso)
+                RiotController.enrollAccount(context, accountJar, csrf, sso, replaceExisting)
             } else {
                 RiotController.linkSession(context, accountId, accountJar, csrf, sso)
             }
@@ -259,90 +305,136 @@ fun LinkSessionScreen(
                 return@LaunchedEffect
             }
             busy = false
-            failed = true
-            status = result.exceptionOrNull()?.message ?: s.linkFailed
+            val error = result.exceptionOrNull()
+            if (error is RiotMobileReplaceRequiredException) {
+                needsReplace = true
+                status = s.replaceRiotMobilePrompt
+            } else if (error is RiotAccountSessionException && transientFailures < 2) {
+                transientFailures++
+                pageError = null
+                status = if (enrolling) s.enrollPrompt else s.signInPrompt
+                delay(700)
+            } else {
+                failed = true
+                status = error?.message ?: s.linkFailed
+            }
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            if (enrolling) s.linkTitleEnroll else s.linkTitleExisting,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            accountLabel ?: s.enrollAccountLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack, enabled = !busy) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { reloadLogin() }, enabled = !busy && !finished) {
-                        Icon(Icons.Filled.Refresh, contentDescription = s.reload)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            Text(
-                status,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            if (busy || (progress in 1..99 && pageError == null && !failed)) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            if (failed) {
-                TextButton(
-                    onClick = {
-                        failed = false
-                        attempt++
+    fun declineReplace() {
+        needsReplace = false
+        replaceDeclined = true
+        failed = true
+        status = s.errRiotMobileAlreadyEnabled
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                if (enrolling) s.linkTitleEnroll else s.linkTitleExisting,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                accountLabel ?: s.enrollAccountLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     },
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                ) { Text(s.retry) }
-            } else if (pageError != null) {
-                TextButton(
-                    onClick = { reloadLogin() },
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                ) { Text(s.reloadPage) }
-            }
-            Spacer(Modifier.height(4.dp))
-            if (webReady) {
-                AndroidView(
-                    factory = { webView },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    navigationIcon = {
+                        IconButton(onClick = onBack, enabled = !busy) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { reloadLogin() }, enabled = !busy && !finished) {
+                            Icon(Icons.Filled.Refresh, contentDescription = s.reload)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ),
                 )
-            } else {
-                Spacer(Modifier.weight(1f))
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                if (busy || (progress in 1..99 && pageError == null && !failed)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (failed) {
+                    TextButton(
+                        onClick = {
+                            failed = false
+                            needsReplace = false
+                            replaceDeclined = false
+                            attempt++
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) { Text(s.retry) }
+                } else if (pageError != null) {
+                    TextButton(
+                        onClick = { reloadLogin() },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) { Text(s.reloadPage) }
+                }
+                Spacer(Modifier.height(4.dp))
+                if (webReady) {
+                    AndroidView(
+                        factory = { webView },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                Text(
+                    s.webFooter,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+                )
+                MadeByFooter(modifier = Modifier.padding(bottom = 10.dp))
             }
-            Text(
-                s.webFooter,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+        }
+        if (needsReplace) {
+            AlertDialog(
+                onDismissRequest = { declineReplace() },
+                title = { Text(s.replaceRiotMobileTitle) },
+                text = { Text(s.replaceRiotMobileText) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            needsReplace = false
+                            replaceDeclined = false
+                            replaceExisting = true
+                            failed = false
+                            pageError = null
+                            attempt++
+                        },
+                    ) { Text(s.replaceRiotMobileConfirm) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { declineReplace() }) {
+                        Text(s.cancel)
+                    }
+                },
             )
-            MadeByFooter(modifier = Modifier.padding(bottom = 10.dp))
         }
     }
 }

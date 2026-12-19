@@ -63,6 +63,10 @@ interface Strings {
     fun loadingPagePct(p: Int): String
     val signInPrompt: String
     val enrollPrompt: String
+    val replaceRiotMobilePrompt: String
+    val replaceRiotMobileTitle: String
+    val replaceRiotMobileText: String
+    val replaceRiotMobileConfirm: String
     val linkingStatus: String
     val enrollingStatus: String
     val linkFailed: String
@@ -98,8 +102,11 @@ interface Strings {
     fun riotAccountRejected(code: Int): String
     val errEmailMfaRequired: String
     val errRiotMobileAlreadyEnabled: String
+    val errThirdPartyMfaEnabled: String
+    val errRiotMobileDisableFailed: String
+    val errAccountSession: String
+    val errCsrfRejected: String
     fun enableMfaFailed(code: Int): String
-    val errNoSecret: String
     val errAccountAlreadyAdded: String
     val unknownError: String
 
