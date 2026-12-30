@@ -16,6 +16,7 @@ dependencies = [
  "rqrr",
  "rune",
  "rune-core",
+ "rune-update",
  "rustls",
  "serde",
  "serde_json",
@@ -277,7 +278,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -599,7 +600,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
 dependencies = [
  "cfg-if",
- "windows-link 0.2.1",
+ "windows-link",
 ]
 
 [[package]]
@@ -800,7 +801,7 @@ dependencies = [
  "getrandom",
  "libc",
  "untrusted",
- "windows-sys 0.52.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -1300,6 +1301,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-sha"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=3a1c368dc7fddbf0cf7d3998d3397309da29fafa#3a1c368dc7fddbf0cf7d3998d3397309da29fafa"
+
+[[package]]
 name = "rune-shape"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=3a1c368dc7fddbf0cf7d3998d3397309da29fafa#3a1c368dc7fddbf0cf7d3998d3397309da29fafa"
@@ -1484,6 +1490,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-update"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=3a1c368dc7fddbf0cf7d3998d3397309da29fafa#3a1c368dc7fddbf0cf7d3998d3397309da29fafa"
+dependencies = [
+ "rune-core",
+ "rune-deflate",
+ "rune-json",
+ "rune-sha",
+ "rune-win32",
+]
+
+[[package]]
 name = "rune-vector"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=3a1c368dc7fddbf0cf7d3998d3397309da29fafa#3a1c368dc7fddbf0cf7d3998d3397309da29fafa"
@@ -1590,7 +1608,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.101.0",
+ "windows-sys",
 ]
 
 [[package]]
@@ -1833,23 +1851,22 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.27"
+version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
+checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.27"
+version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
+checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.12",
- "unicode-ident",
 ]
 
 [[package]]
@@ -2045,36 +2062,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
-name = "windows-link"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
-
-[[package]]
 name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
 dependencies = [
  "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.61.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
-dependencies = [
- "windows-link 0.2.1",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
-dependencies = [
- "windows-link 0.101.0",
 ]
 
 [[package]]

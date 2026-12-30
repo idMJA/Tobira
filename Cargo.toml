@@ -32,6 +32,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 webpki-roots = "0.26"
 rqrr = { version = "0.11", default-features = false }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "3a1c368dc7fddbf0cf7d3998d3397309da29fafa", default-features = false, features = ["win-install"] }
+
 [profile.rune-hot]
 inherits = "dev"
 debug = 0

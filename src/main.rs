@@ -61,8 +61,34 @@ fn on_visibility(s: &mut app::State, visible: bool, _tx: &mut rune::Tx) {
     s.handle_window_visibility(visible);
 }
 
+#[cfg(target_os = "windows")]
+fn run_windows_installer() {
+    use rune_update::win_install::{ProductSpec, run_if_asked_with_product};
+
+    run_if_asked_with_product(
+        || {
+            Some(
+                ProductSpec::new("Tobira", APP_ID, "Tobira.exe", env!("CARGO_PKG_VERSION"))
+                    .with_folder("Tobira")
+                    .with_scheme("")
+                    .with_publisher("iaMJ")
+                    .with_homepage("https://github.com/idMJA/Tobira")
+                    .with_protected_data_dirs(
+                        store::Store::from_env()
+                            .map(|s| s.dir().to_path_buf())
+                            .into_iter()
+                            .collect(),
+                    ),
+            )
+        },
+        || store::Store::from_env().map(|s| s.dir().to_path_buf()),
+    );
+}
+
 #[cfg(not(target_os = "android"))]
 fn main() {
+    #[cfg(target_os = "windows")]
+    run_windows_installer();
     let headless = rune::is_headless();
     rune::set_app_id(APP_ID);
     if !headless && !rune::single_instance(APP_ID) {
