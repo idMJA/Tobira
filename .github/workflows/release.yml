@@ -108,7 +108,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev squashfs-tools
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev squashfs-tools rpm
 
       - uses: dtolnay/rust-toolchain@1.99.1
 
@@ -143,7 +143,44 @@ jobs:
           if [ "$GITHUB_REF_TYPE" != "tag" ]; then
             version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
           fi
-          rune bundle --version "$version" --format tar-gz,deb,appimage --out-dir dist/linux
+          rune bundle --version "$version" --format linux-dir,tar-gz,deb,appimage --out-dir dist/linux
+
+      - name: Build RPM package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          fi
+          bash scripts/package-rpm.sh "$version" dist/linux/Tobira-linux-x86_64 dist/linux
+
+      - name: Build Arch package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          fi
+          docker run --rm \
+            -v "$PWD:/workspace:ro" \
+            -v "$PWD/dist/linux:/out" \
+            archlinux:base-devel \
+            bash -c '
+              set -euo pipefail
+              version="$1"
+              useradd -m builder
+              cp -a /workspace/dist/linux/Tobira-linux-x86_64 /home/builder/stage
+              cp /workspace/scripts/package-arch.sh /home/builder/package-arch.sh
+              chown -R builder:builder /home/builder
+              su builder -c "bash /home/builder/package-arch.sh \"$version\" /home/builder/stage /home/builder/out"
+              cp /home/builder/out/*.pkg.tar.zst /out/
+            ' bash "$version"
+          ls -l dist/linux/tobira-*.pkg.tar.zst
+
+      - name: Remove staging directory
+        run: rm -rf dist/linux/Tobira-linux-x86_64
 
       - name: Sign Linux artifacts
         env:
@@ -168,7 +205,8 @@ jobs:
             exit 1
           fi
           cd dist/linux
-          sha256sum Tobira-linux-x86_64.tar.gz tobira_*_amd64.deb Tobira-linux-x86_64.AppImage > SHA256SUMS
+          sha256sum Tobira-linux-x86_64.tar.gz tobira_*_amd64.deb Tobira-linux-x86_64.AppImage \
+            tobira-*.x86_64.rpm tobira-*.pkg.tar.zst > SHA256SUMS
           for file in SHA256SUMS Tobira-linux-x86_64.AppImage; do
             gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
               --armor --detach-sign --output "$file.asc" "$file" 3<<<"$GPG_PASSPHRASE"

@@ -70,7 +70,7 @@ rune bundle --format app,app-zip,dmg       # macOS (requires macOS)
 rune bundle --format win-zip,win-setup     # Windows
 ```
 
-The Linux packages are a `.deb` for Ubuntu/Debian, a `.tar.gz` for Arch/Fedora/other distros, and an `.AppImage`; the Windows packages are a portable `.zip` and a `-setup.exe` installer. To build and sign locally with your own certificate/key, use `scripts/sign-linux.sh`, `scripts/sign-macos.sh`, or `scripts/sign-windows.ps1`; see [SIGNING.md](SIGNING.md) for Windows Authenticode, macOS codesign/notarization, and Linux GPG signing.
+The Linux packages are a `.deb` for Ubuntu/Debian, an `.rpm` for Fedora/openSUSE, a `pkg.tar.zst` for Arch Linux, a `.tar.gz` for other distros, and an `.AppImage`; the Windows packages are a portable `.zip` and a `-setup.exe` installer. To build and sign locally with your own certificate/key, use `scripts/sign-linux.sh`, `scripts/sign-macos.sh`, or `scripts/sign-windows.ps1`; see [SIGNING.md](SIGNING.md) for Windows Authenticode, macOS codesign/notarization, and Linux GPG signing.
 
 ### Updates
 
@@ -78,7 +78,7 @@ Tobira does not check for or install updates by itself. New versions are publish
 
 - **Windows installer (`-setup.exe`):** close Tobira, run the new `-setup.exe`, and let it finish. It upgrades `%LOCALAPPDATA%\Programs\Tobira` in place and keeps your data; uninstalling first is not needed. Unsigned builds may show an Unknown publisher or SmartScreen warning.
 - **Windows portable (`.zip`):** close Tobira, extract the new `.zip`, and replace the old program files with the new ones. Your data is kept in `%APPDATA%\moe.mja.tobira`.
-- **Linux:** install the new `.deb` with `sudo apt install ./tobira_<version>_amd64.deb`, or replace the old extracted folder/AppImage.
+- **Linux:** install the new `.deb` with `sudo apt install ./tobira_<version>_amd64.deb`, the `.rpm` with `sudo dnf install ./tobira-<version>-1.x86_64.rpm`, the Arch package with `sudo pacman -U ./tobira-<version>-1-x86_64.pkg.tar.zst`, or replace the old extracted folder/AppImage.
 - **macOS:** replace the old `Tobira.app` with the new one.
 - **Android:** install the new APK over the existing app (same signing key). Android updates it in place and keeps app data; do not uninstall first.
 
