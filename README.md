@@ -69,7 +69,7 @@ rune bundle --format tar-gz,deb,appimage   # Linux
 rune bundle --format win-zip,win-setup     # Windows
 ```
 
-The Linux packages are a `.deb` for Ubuntu/Debian, a `.tar.gz` for Arch/Fedora/other distros, and an `.AppImage`; the Windows packages are a portable `.zip` and a `-setup.exe` installer. Pushing a `v*` tag runs `.github/workflows/release.yml` and attaches the signed Android APK plus the Linux and Windows packages to the GitHub release. The desktop builds are unsigned unless Windows Authenticode credentials are configured, so Windows SmartScreen may warn on first launch.
+The Linux packages are a `.deb` for Ubuntu/Debian, a `.tar.gz` for Arch/Fedora/other distros, and an `.AppImage`; the Windows packages are a portable `.zip` and a `-setup.exe` installer. See [SIGNING.md](SIGNING.md) for Windows code signing and Linux GPG signing.
 
 ## Tests
 

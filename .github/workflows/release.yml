@@ -145,6 +145,36 @@ jobs:
           fi
           rune bundle --version "$version" --format tar-gz,deb,appimage --out-dir dist/linux
 
+      - name: Sign Linux artifacts
+        env:
+          GPG_PRIVATE_KEY_BASE64: ${{ secrets.TOBIRA_GPG_PRIVATE_KEY_BASE64 }}
+          GPG_PASSPHRASE: ${{ secrets.TOBIRA_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GPG_PRIVATE_KEY_BASE64" ]; then
+            echo "GPG signing key not configured; Linux packages will not be GPG-signed."
+            exit 0
+          fi
+          if [ -z "$GPG_PASSPHRASE" ]; then
+            echo "::error::TOBIRA_GPG_PASSPHRASE is required when TOBIRA_GPG_PRIVATE_KEY_BASE64 is set"
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 -p "$GNUPGHOME"
+          printf '%s' "$GPG_PRIVATE_KEY_BASE64" | base64 -d | gpg --batch --import
+          key_id=$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "sec" { print $5; exit }')
+          if [ -z "$key_id" ]; then
+            echo "::error::No secret GPG key found after import"
+            exit 1
+          fi
+          cd dist/linux
+          sha256sum Tobira-linux-x86_64.tar.gz tobira_*_amd64.deb Tobira-linux-x86_64.AppImage > SHA256SUMS
+          for file in SHA256SUMS Tobira-linux-x86_64.AppImage; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+              --armor --detach-sign --output "$file.asc" "$file" 3<<<"$GPG_PASSPHRASE"
+          done
+          gpg --batch --armor --export "$key_id" > Tobira-signing-key.asc
+
       - uses: actions/upload-artifact@v4
         with:
           name: tobira-linux
@@ -174,6 +204,35 @@ jobs:
         if: steps.cache-rune.outputs.cache-hit != 'true'
         run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" rune-cli --locked
 
+      - name: Prepare Windows code signing certificate
+        id: windows-signing
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.TOBIRA_WINDOWS_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.TOBIRA_WINDOWS_PFX_PASSWORD }}
+        run: |
+          if (-not $env:PFX_BASE64) {
+            Write-Host "Windows signing certificate not configured; Windows packages will be unsigned."
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            exit 0
+          }
+          if (-not $env:PFX_PASSWORD) {
+            Write-Error "TOBIRA_WINDOWS_PFX_PASSWORD is required when TOBIRA_WINDOWS_PFX_BASE64 is set."
+            exit 1
+          }
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) {
+            Write-Error "signtool.exe was not found in the Windows SDK."
+            exit 1
+          }
+          Split-Path $signtool.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $pfx = Join-Path $env:RUNNER_TEMP "tobira-authenticode.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+          "WINDOWS_SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "WINDOWS_SIGN_PFX_PASS=$env:PFX_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - name: Bundle Windows packages
         shell: bash
         run: |
@@ -183,6 +242,24 @@ jobs:
             version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
           fi
           rune bundle --version "$version" --format win-zip,win-setup --out-dir dist/windows
+
+      - name: Verify Windows signatures
+        if: steps.windows-signing.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem dist/windows -Recurse -Filter *.exe
+          if (-not $files) {
+            Write-Error "No Windows executables found to verify."
+            exit 1
+          }
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            if ($sig.Status -ne "Valid") {
+              Write-Error "$($file.Name) signature status: $($sig.Status)"
+              exit 1
+            }
+            Write-Host "$($file.Name): $($sig.Status) - $($sig.SignerCertificate.Subject)"
+          }
 
       - uses: actions/upload-artifact@v4
         with:
