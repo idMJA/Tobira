@@ -1,0 +1,10 @@
+[dev]
+patch = ["src/view.rs", "src/ui/**/*.rs"]
+features = []
+bin = "Tobira"
+
+[android]
+lib_name = "tobira"
+sources = ["android/src"]
+res = "android/res"
+min_sdk = 26

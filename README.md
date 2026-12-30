@@ -1,29 +1,77 @@
 # Tobira
 
-A small Android authenticator for Riot Mobile. Pure Android app (Kotlin + Compose), no server, no desktop app, no generic TOTP.
+A small authenticator for Riot Mobile, built as one shared [Rune](https://github.com/anomalyco/rune) app for desktop and Android. No server, no generic TOTP, no background service.
 
 ## What it does
 
-- Fixed Riot Mobile TOTP: SHA-256, 6 digits, 30 seconds. Add accounts by signing in through Riot's WebView login (auto Riot Mobile enrollment) or by pasting a Riot Mobile key / Tobira transfer code (`TOBIRA1-...`).
-- Approve Riot QR sign-ins, plus foreground-only push approvals. No background service or notifications.
-- Encrypted local vault. Optional auto sync to Google Drive's hidden AppDataFolder and manual backup/restore to a local file. Backups are password-encrypted (PBKDF2-SHA256 + AES-256-GCM); see [BACKUP.md](BACKUP.md) for setup.
-- Localizations, OLED black theme, TOTP codes hidden until tapped.
+- Fixed Riot Mobile TOTP: SHA-256, 6 digits, 30 seconds. Codes stay hidden until you tap them.
+- Add accounts by:
+  - **Android:** signing in on Riot's page inside an in-app WebView to enroll Riot Mobile automatically, or linking an existing account session; or pasting a Riot Mobile key / Tobira transfer code (`TOBIRA1-...`).
+  - **Desktop:** signing in through a temporary browser window opened on Riot's account page, or pasting a Riot Mobile key / Tobira transfer code as a fallback. Tobira launches an installed Chromium-family browser (Chrome, Chromium, Brave, or Edge; override with `TOBIRA_BROWSER`) using an isolated temporary profile, waits for the Riot session cookies, then closes the browser and deletes the profile before linking the account.
+- Approve Riot QR sign-ins from the dialog opened by a push request, and scan the QR shown on another device with the Android camera (**Sign in with Riot QR**). Desktop has no camera scanner host.
+- Foreground-only push approvals over FCM/MCS. Push starts while the app is active and stops when it is hidden or backgrounded; there is no background service or notification.
+- Encrypted local vault. Optional Google Drive `appDataFolder` sync and password-encrypted local backup/restore; see [BACKUP.md](BACKUP.md).
+- English and Indonesian, OLED black theme, transfer codes for moving accounts between devices.
+- Optional **App lock** (PIN or password, shared by desktop and Android) in `Settings → Security`: Tobira asks for it on launch, after 5 minutes without input, when the window is hidden/minimized, or when the Android app goes to the background. The vault and backup device keys are wrapped with a key derived from the PIN/password (PBKDF2-HMAC-SHA256) and the standalone key files/credential entries are removed while locked; the derived key itself is never stored. Forgetting the PIN/password means the vault can't be unlocked.
+- Desktop shell: single running instance, tray icon (Show / Quit), and a **Launch at login** toggle in Settings.
 
-## Build
+## Platforms
 
-Open in Android Studio or run:
+- **Desktop** (Linux/macOS/Windows): Rune renders the native window; data lives under the platform app data directory for `moe.mja.tobira` (override with `TOBIRA_DATA_DIR`). The vault and backup device keys are kept in the OS credential store — macOS Keychain, Windows Credential Manager, or Linux Secret Service (GNOME Keyring/KWallet) — with the vault data and Drive OAuth tokens encrypted beside them. If no desktop credential store is available, the device keys fall back to `0600` files beside the vault. When App lock is enabled, the device keys live only wrapped inside `lock.json` instead. The local backup file is written beside the vault as `tobira-backup.tobira`. Closing the window keeps Tobira in the tray and locks it if App lock is on.
+- **Android** (`moe.mja.tobira`, min SDK 26): the shared Rust app runs through Rune's Android runtime, with a small framework-only Kotlin host for the WebView login, Camera2 QR scanner, SAF backup/restore file picker, and clipboard/share providers. Data stays in the app's private data folder.
+- Riot login cookies are kept only long enough to exchange the session. On Android, WebView cookies and storage are cleared after login; on desktop, the isolated temporary browser profile is deleted when the popup closes. The scanner decodes camera frames locally and never stores or uploads them.
+
+## Build and run
+
+Rune is pinned to a pre-release revision that requires Rust 1.99 or newer. The Rune CLI and toolchain may live outside `$HOME`; point `CARGO_HOME`, `RUSTUP_HOME`, and `PATH` at them as needed.
+
+### Desktop
 
 ```sh
-./gradlew :app:assembleDebug
+cargo run --bin Tobira --offline
+cargo test --bin Tobira --offline
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/`.
+Headless snapshots and scenes work without opening a window, for example:
 
-## Notes
+```sh
+cargo run --bin Tobira --offline -- --scene demo-home --snap /tmp/tobira-home.png
+```
 
-- Not affiliated with Riot Games.
-- For release builds, register the signing SHA-1 as an Android OAuth client so Google Drive backup works (see [BACKUP.md](BACKUP.md)).
+Scenes include `demo-home`, `demo-home-id`, `demo-home-oled`, `demo-home-empty`, `demo-add`, `demo-settings`, `demo-accounts`, `demo-backup`, `demo-backup-drive`, `demo-link`, `demo-link-enroll`, `demo-scan`, `demo-qr-dialog`, `demo-push-dialog`, and the dialog variants in `src/scenes.rs`.
+
+`rune dev` also works for live UI iteration (`src/view.rs` and `src/ui/**/*.rs` are patched in place).
+
+### Android
+
+You need the Android SDK, NDK, `adb`, and the Kotlin compiler on `PATH` / `ANDROID_HOME` / `ANDROID_NDK_HOME`. From the project root:
+
+```sh
+rune android build --abi arm64-v8a -o /tmp/tobira-apk
+```
+
+The APK is written to `/tmp/tobira-apk/Tobira-arm64-v8a.apk` and keeps the package name `moe.mja.tobira`, the `moe.mja.tobira.TobiraActivity` launcher activity, and the existing release signing setup. Kotlin sources live in `android/src/moe/mja/tobira/` and resources in `android/res/`.
+
+## Tests
+
+```sh
+cargo test --bin Tobira --offline
+```
+
+Covers TOTP/QR/transfer/vault/backup/sync/crypto/push/Drive/scan logic, UI and app flows through Rune's headless `Runtime`/`Tx`, Android login/scanner event handling, desktop browser login helpers/state (cookie and account-page detection, DevTools protocol client, login phases and replace dialog), settings row hover behavior, and desktop launch-at-login state. Set `TOBIRA_TEST_BROWSER=/path/to/chrome` to also run the headless browser/CDP smoke test.
+
+## Rune pin
+
+Both `rune` and `rune-core` are pinned to git revision `3a1c368dc7fddbf0cf7d3998d3397309da29fafa`. Update both together in `Cargo.toml`, refresh `Cargo.lock`, and re-run the tests and the Android build. `rune.toml` points the Android build at `lib_name = "tobira"`, `android/src`, and `android/res`.
+
+## Compatibility
+
+- Vault and backup formats are unchanged: vault `v1:` envelope, backup `TOBIRA-BACKUP1`, transfer codes `TOBIRA1-...`, backup file name `tobira-backup.tobira`.
+- Package `moe.mja.tobira`; release signing uses the same key as the Android app.
+- On Android, the legacy Kotlin vault (`filesDir/vault.bin`), preferences (`tobira_prefs`), and saved backup key (`tobira_backup`) are migrated automatically on first launch using the existing Keystore aliases. Legacy Drive OAuth tokens (`drive.token`) and desktop config files (`google-oauth.json` in `~/.config/tobira`) are not migrated automatically.
+- On desktop, plaintext `vault.key` / `backup.wrap` files from earlier builds are migrated automatically into the OS credential store on first read when one is available; otherwise they keep the previous `0600` file behavior. Android data uses platform-specific wrapped-key formats and is not interchangeable with a desktop data directory.
+- App lock is stored as `lock.json` (version 1, PBKDF2-HMAC-SHA256 + AES-256-GCM wrapping the device keys); enabling it removes `vault.key` / `backup.wrap` (and their desktop credential entries) and disabling it restores them.
 
 ## License
 
-AGPL-3.0. See [LICENSE](LICENSE). Made by [iaMJ](https://mja.moe).
+AGPL-3.0. See [LICENSE](LICENSE). Made by [iaMJ](https://mja.moe). Not affiliated with Riot Games.

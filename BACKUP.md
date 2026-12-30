@@ -2,40 +2,33 @@
 
 Tobira can keep an encrypted copy of the vault in two places:
 
-- **Google Drive (automatic)** — the hidden app-private `appDataFolder` of the Google account you connect. Fixed file name: `tobira-backup.tobira`. Tobira checks and syncs it every time the app comes to the foreground (never in the background), and after local vault changes while open.
-- **Local file (manual)** — `Settings → Backup → Back up to local file` / `Restore from local file` through Android's system file picker (SAF). The suggested file name is fixed to `tobira-backup.tobira`; keep it and don't delete it.
+- **Google Drive (automatic)** — the hidden app-private `appDataFolder` of the Google account you connect. Fixed file name: `tobira-backup.tobira`. Tobira syncs after vault changes while open, and when the app becomes active/foregrounded (on Android, when the app returns to the foreground; on desktop, while the app is open, including in the tray). It never syncs from a background Android app.
+- **Local file (manual)** — `Settings → Backup → Back up to local file` / `Restore from local file`. On Android this opens the system file picker (SAF) with the suggested name `tobira-backup.tobira`; on desktop the file is written to/read from the app data folder beside the vault. Keep the file name and don't delete it.
 
 Both use the same password-encrypted format:
 
 - Envelope: `TOBIRA-BACKUP1`, PBKDF2-HMAC-SHA256 (120,000 iterations) + AES-256-GCM.
 - Payload: accounts, linked Riot sessions (SSO cookies only; device-bound access tokens, push tokens, FCM credentials and persistent message ids are never backed up) and app preferences.
-- The derived key is cached locally, wrapped by a non-exportable Android Keystore key, so automatic sync does not ask for the password every time. `Forget saved password` removes the cached key; the cloud/local backup files remain.
+- The derived key is cached locally wrapped by a device key (`vault.key` / `backup.wrap`). On Android those device keys are wrapped by non-exportable AES-GCM keys in Android Keystore. On desktop they are stored in the OS credential store (macOS Keychain, Windows Credential Manager, or Linux Secret Service); if that store is unavailable, they remain `0600` files beside the vault. Existing plaintext desktop keys are migrated automatically on first read when the credential store is available. When App lock is enabled, both device keys are removed from those stores and wrapped inside `lock.json` under a key derived from the user's PIN or password (PBKDF2-HMAC-SHA256); the derived key is not stored. `Forget saved password` removes the cached wrapped key; the cloud/local backup files remain.
 
 ## Google Drive setup (required once)
 
-The Drive integration uses Google Identity Services' `AuthorizationClient`. No client id is stored in the APK; Google identifies the app by its package name and signing certificate SHA-1. You must register the Android OAuth client in a Google Cloud project:
+Google Drive uses the installed-application loopback OAuth flow with PKCE and the single `drive.appdata` scope. No client id is built into the app; provide an OAuth client JSON:
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create (or pick) a project.
 2. Enable **Google Drive API** (`APIs & Services → Library → Google Drive API → Enable`).
-3. Configure the **OAuth consent screen** (`Google Auth Platform → Branding`): app name `Moduris`, support email, developer email. Add only this scope:
+3. Configure the **OAuth consent screen** (`Google Auth Platform → Branding`): app name `Tobira`, support email, developer email. Add only this scope:
    - `https://www.googleapis.com/auth/drive.appdata`
-   Tobira requests only this single non-sign-in scope, so Google shows a plain approve screen instead of the granular "Select what ... can access" checkbox screen (which users often leave unticked). The connected account email is read via Drive `about.get` with the same scope. While the app is in Testing mode, add your own Google account under **Test users**.
-4. Create an **Android** OAuth client id (`Google Auth Platform → Clients → Create client → Android`):
-   - Package name: `moe.mja.tobira`
-   - SHA-1: the signing certificate used to build the APK.
-5. To get the SHA-1:
-   - Debug: `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep SHA1`
-   - Release: run the same command against your release keystore (add the SHA-1 of Google Play App Signing as well if distributed through Play).
-6. Rebuild the APK. No code change is needed for the client id itself.
+   While the app is in Testing mode, add your own Google account under **Test users**.
+4. Create an OAuth client id: `Google Auth Platform → Clients → Create client → Desktop app` (installed application type). Download the JSON.
+5. Provide the JSON to Tobira in one of these ways:
+   - `TOBIRA_GOOGLE_OAUTH_JSON`: the JSON contents in an environment variable, or
+   - `TOBIRA_GOOGLE_OAUTH`: path to the JSON file, or
+   - place it as `google-oauth.json` in the Rune config directory for `moe.mja.tobira` (for example `~/.config/moe.mja.tobira/google-oauth.json` on Linux).
 
-If the Android client or Drive API is missing, tapping **Connect Google Drive** returns an error such as `UNREGISTERED_ON_API_CONSOLE` (Google Play services status `[8]`; also seen as `DEVELOPER_ERROR` / status 10) and Tobira shows "Google Drive isn't set up for this build yet". Nothing is uploaded.
+Tapping **Connect Google Drive** opens the consent URL in the system browser, waits on a short-lived `127.0.0.1` loopback listener, and exchanges the code for tokens. The connected account email is read with Drive `about.get` using the same scope. The saved tokens in `drive.auth` are encrypted with the vault device key; legacy plaintext `drive.auth` files are migrated automatically when read.
 
-Current debug signing certificate (for local installs):
-
-- Package name: `moe.mja.tobira`
-- Debug SHA-1: `11:A8:97:00:B0:AB:8A:02:EE:60:B3:FD:1D:21:5E:33:61:F1:2A:D2`
-
-Add this SHA-1 as an Android OAuth client in the same Google Cloud project. After changing the consent screen or OAuth client, it can take a few minutes for Google to propagate the change. Release builds signed with a different key need that key's SHA-1 registered too.
+If no client is configured, Tobira shows "Google Drive isn't set up for this build yet". If authorization is denied or expires, reconnect from the Backup screen. Nothing is uploaded without a connected account and a backup password.
 
 ## Behavior notes
 
@@ -45,4 +38,4 @@ Add this SHA-1 as an Android OAuth client in the same Google Cloud project. Afte
 - Duplicate entries for the same Riot account (same `puuid`, same TOTP seed, or same Riot ID when neither is linked) are collapsed into one entry on merge and restore. When the duplicates differ and a linked session is available, Tobira checks Riot Mobile (`verifyRiotMobile`) and keeps the seed that Riot accepts; if the check can't be completed (offline), it prefers the entry with a linked session, then the active flag, then the local entry. Automatic sync conflict merges use the same identity dedupe with offline preference.
 - Restoring from a local file while Drive is connected marks the cloud copy for replacement on the next sync.
 - `Forget saved password` leaves the account, Drive connection and backup files intact but pauses automatic sync until the password is entered again (or a new password is set, which replaces the cloud backup).
-- Deleting the app or losing the phone: connect Google Drive on the new phone, choose **Restore from Drive**, and enter the backup password. Riot push devices are re-registered automatically when the app is foregrounded.
+- Deleting the app or losing the device: connect Google Drive on the new device, choose **Restore from Drive**, and enter the backup password. Riot push devices are re-registered automatically when the app is active/foregrounded.

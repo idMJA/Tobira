@@ -1,0 +1,44 @@
+[package]
+name = "Tobira"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "tobira"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "Tobira"
+path = "src/main.rs"
+
+[features]
+hot = ["rune/hot"]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "3a1c368dc7fddbf0cf7d3998d3397309da29fafa" }
+rune-core = { git = "https://github.com/anomalyco/rune", rev = "3a1c368dc7fddbf0cf7d3998d3397309da29fafa", default-features = false }
+aes-gcm = "0.10"
+base64 = "0.22"
+flate2 = "1"
+getrandom = "0.2"
+hmac = "0.12"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+ureq = { version = "2.12", features = ["json"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "pkcs8", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "0.26"
+rqrr = { version = "0.11", default-features = false }
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[profile.rune-hot.package.png]
+opt-level = 3
+
+[profile.rune-hot.package.fdeflate]
+opt-level = 3
