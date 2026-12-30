@@ -1,0 +1,206 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUNE_REV: 3a1c368dc7fddbf0cf7d3998d3397309da29fafa
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev
+
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --bin Tobira --locked
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-arm64
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Rune CLI
+        id: cache-rune
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/rune
+          key: rune-cli-${{ runner.os }}-${{ env.RUNE_REV }}
+
+      - name: Install Rune CLI
+        if: steps.cache-rune.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" rune-cli --locked
+
+      - name: Check signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TOBIRA_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TOBIRA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TOBIRA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TOBIRA_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub secret TOBIRA_${name}"
+              exit 1
+            fi
+          done
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TOBIRA_KEYSTORE_BASE64 }}
+        run: printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/tobira-release.jks"
+
+      - name: Build signed APK
+        env:
+          RUNE_ANDROID_KEYSTORE: ${{ runner.temp }}/tobira-release.jks
+          RUNE_ANDROID_STORE_PASS: ${{ secrets.TOBIRA_KEYSTORE_PASSWORD }}
+          RUNE_ANDROID_KEY_ALIAS: ${{ secrets.TOBIRA_KEY_ALIAS }}
+          RUNE_ANDROID_KEY_PASS: ${{ secrets.TOBIRA_KEY_PASSWORD }}
+        run: rune android build --release --abi arm64-v8a -o dist/android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tobira-android
+          path: dist/android/Tobira-arm64-v8a.apk
+          if-no-files-found: error
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev squashfs-tools
+
+      - uses: dtolnay/rust-toolchain@1.99.1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-x86_64
+
+      - name: Cache Rune CLI
+        id: cache-rune
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/rune
+          key: rune-cli-${{ runner.os }}-${{ env.RUNE_REV }}
+
+      - name: Install Rune CLI
+        if: steps.cache-rune.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" rune-cli --locked
+
+      - name: Install appimagetool
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
+
+      - name: Bundle Linux packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          fi
+          rune bundle --version "$version" --format tar-gz,deb,appimage --out-dir dist/linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tobira-linux
+          path: dist/linux/*
+          if-no-files-found: error
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@1.99.1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-x86_64
+
+      - name: Cache Rune CLI
+        id: cache-rune
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/rune.exe
+          key: rune-cli-${{ runner.os }}-${{ env.RUNE_REV }}
+
+      - name: Install Rune CLI
+        if: steps.cache-rune.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" rune-cli --locked
+
+      - name: Bundle Windows packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          fi
+          rune bundle --version "$version" --format win-zip,win-setup --out-dir dist/windows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tobira-windows
+          path: dist/windows/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

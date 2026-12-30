@@ -8,3 +8,10 @@ lib_name = "tobira"
 sources = ["android/src"]
 res = "android/res"
 min_sdk = 26
+
+[bundle]
+name = "Tobira"
+id = "moe.mja.tobira"
+icon = "assets/tobira_mark.png"
+category = "Utility"
+copyright = "iaMJ <kiyomi@mja.moe>"

@@ -57,10 +57,19 @@ Scenes include `demo-home`, `demo-home-id`, `demo-home-oled`, `demo-home-empty`,
 You need the Android SDK, NDK, `adb`, and the Kotlin compiler on `PATH` / `ANDROID_HOME` / `ANDROID_NDK_HOME`. From the project root:
 
 ```sh
-rune android build --abi arm64-v8a -o /tmp/tobira-apk
+rune android build --release --abi arm64-v8a -o /tmp/tobira-apk
 ```
 
 The APK is written to `/tmp/tobira-apk/Tobira-arm64-v8a.apk` and keeps the package name `moe.mja.tobira`, the `moe.mja.tobira.TobiraActivity` launcher activity, and the existing release signing setup. Kotlin sources live in `android/src/moe/mja/tobira/` and resources in `android/res/`.
+
+### Desktop packages
+
+```sh
+rune bundle --format tar-gz,deb,appimage   # Linux
+rune bundle --format win-zip,win-setup     # Windows
+```
+
+The Linux packages are a `.deb` for Ubuntu/Debian, a `.tar.gz` for Arch/Fedora/other distros, and an `.AppImage`; the Windows packages are a portable `.zip` and a `-setup.exe` installer. Pushing a `v*` tag runs `.github/workflows/release.yml` and attaches the signed Android APK plus the Linux and Windows packages to the GitHub release. The desktop builds are unsigned unless Windows Authenticode credentials are configured, so Windows SmartScreen may warn on first launch.
 
 ## Tests
 
