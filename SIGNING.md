@@ -1,110 +1,35 @@
 # Signing releases
 
-The Android APK is signed with the release keystore. Desktop signing is optional and is enabled by adding the GitHub Actions secrets below. Without them, Windows packages build unsigned and Linux packages are published without a GPG signature.
+Each desktop platform has a script that builds the packages, signs them with your own certificate/key, verifies the signatures, and writes `SHA256SUMS`. Keys stay on your machine and are never stored in the repository.
 
-## Windows (Authenticode)
+| Platform | Command | Needs |
+| --- | --- | --- |
+| Linux | `./scripts/sign-linux.sh` | GPG secret key |
+| macOS | `./scripts/sign-macos.sh --identity "Developer ID Application: ..." --notarize --notary-profile tobira-notary` | Apple Developer ID certificate |
+| Windows | `.\scripts\sign-windows.ps1 -PfxPath C:\keys\tobira-authenticode.pfx` | Trusted code-signing certificate (PFX or installed thumbprint) |
 
-Windows shows "Unknown publisher" and SmartScreen warnings for unsigned `Tobira.exe` and `Tobira-windows-x86_64-setup.exe`. To show a publisher name, use a code-signing certificate from a trusted CA (DigiCert, Sectigo, GlobalSign, SSL.com, etc.). A self-signed certificate does not remove warnings on other people's PCs.
-
-EV certificates usually earn SmartScreen trust faster; OV certificates build reputation over time. Some CAs only provide a hardware token or cloud signing service — if your certificate cannot be exported as a `.pfx`, use the CA's signing tool through `WINDOWS_SIGN_CMD` or Azure Trusted Signing instead.
-
-### 1. Export the certificate as PFX
-
-On Windows, install the certificate in `Cert:\CurrentUser\My`, then export it:
-
-```powershell
-$password = Read-Host -AsSecureString "PFX password"
-Export-PfxCertificate `
-  -FilePath .\tobira-authenticode.pfx `
-  -Cert (Get-ChildItem Cert:\CurrentUser\My\<THUMBPRINT>) `
-  -Password $password
-```
-
-Convert it to base64 so it can be stored in a GitHub secret:
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\tobira-authenticode.pfx")) |
-  Set-Content -NoNewline .\tobira-authenticode.b64
-```
-
-On Linux/macOS:
-
-```sh
-base64 -w0 tobira-authenticode.pfx > tobira-authenticode.b64   # macOS: base64 -i ...
-```
-
-### 2. Add GitHub secrets
-
-Repository → **Settings → Secrets and variables → Actions → New repository secret**:
-
-| Secret | Value |
-| --- | --- |
-| `TOBIRA_WINDOWS_PFX_BASE64` | contents of `tobira-authenticode.b64` |
-| `TOBIRA_WINDOWS_PFX_PASSWORD` | the PFX password |
-
-Or with GitHub CLI:
-
-```sh
-gh secret set TOBIRA_WINDOWS_PFX_BASE64 < tobira-authenticode.b64
-gh secret set TOBIRA_WINDOWS_PFX_PASSWORD
-```
-
-Delete the `.b64` file afterwards and keep the `.pfx` somewhere safe. Never commit either file.
-
-### 3. What the build does
-
-When `TOBIRA_WINDOWS_PFX_BASE64` is present, the workflow decodes the PFX to a temporary file, finds `signtool.exe` in the Windows SDK, and lets Rune sign the executable and the `-setup.exe` installer with SHA-256 and a timestamp. A verification step checks `Get-AuthenticodeSignature` and fails the build if the status is not `Valid`.
-
-To test locally on Windows:
-
-```powershell
-$env:WINDOWS_SIGN_PFX = "C:\keys\tobira-authenticode.pfx"
-$env:WINDOWS_SIGN_PFX_PASS = "your-pfx-password"
-rune bundle --sign --format win-zip,win-setup --out-dir dist\windows
-
-Get-AuthenticodeSignature .\dist\windows\Tobira-windows-x86_64-setup.exe |
-  Format-List Status, SignerCertificate
-signtool verify /pa /v .\dist\windows\Tobira-windows-x86_64-setup.exe
-```
-
-Even with a valid signature, a brand-new OV certificate may still trigger SmartScreen until it builds reputation; EV certificates and Microsoft Trusted Signing generally receive trust much sooner. Signing proves the publisher and tamper-evidence — it is not an antivirus scan.
+Outputs go to `dist/linux`, `dist/macos`, and `dist\windows` by default. Run with `--help` (or `Get-Help .\scripts\sign-windows.ps1`) for all options, including `--version`, `--out-dir`, and `--debug`.
 
 ## Linux (GPG)
 
-Linux does not display a Windows-style unsigned warning, but a GPG signature lets users verify that downloads came from you and were not modified. When `TOBIRA_GPG_PRIVATE_KEY_BASE64` is present, the workflow publishes:
-
-- `SHA256SUMS` plus `SHA256SUMS.asc`
-- `Tobira-linux-x86_64.AppImage.asc`
-- `Tobira-signing-key.asc` (the public key)
-
-### 1. Generate a signing key
-
-On a trusted machine:
+Create a signing key if you do not have one, or import an existing private key with `gpg --import`:
 
 ```sh
 gpg --full-generate-key
 gpg --list-secret-keys --keyid-format LONG
 ```
 
-Use RSA 4096 or Ed25519, set a passphrase, and note the key ID from the `sec` line.
-
-### 2. Export and store the secrets
+Then build and sign:
 
 ```sh
-gpg --armor --export-secret-keys <KEY_ID> > tobira-gpg-private.asc
-base64 -w0 tobira-gpg-private.asc > tobira-gpg-private.b64
-gh secret set TOBIRA_GPG_PRIVATE_KEY_BASE64 < tobira-gpg-private.b64
-gh secret set TOBIRA_GPG_PASSPHRASE
+./scripts/sign-linux.sh --key <KEY_ID>
 ```
 
-| Secret | Value |
-| --- | --- |
-| `TOBIRA_GPG_PRIVATE_KEY_BASE64` | base64 of the armored **private** key |
-| `TOBIRA_GPG_PASSPHRASE` | the key passphrase |
+If you have only one GPG secret key, omit `--key`. For a passphrase-protected key, gpg-agent prompts normally; for non-interactive use pass `--passphrase-file FILE` or set `TOBIRA_GPG_PASSPHRASE`.
 
-Keep an offline backup of the private key, delete the local `.b64` after uploading, and never commit `tobira-gpg-private.asc`.
+The script creates `Tobira-linux-*.tar.gz`, `tobira_*_amd64.deb`, `Tobira-linux-*.AppImage`, plus `SHA256SUMS`, `SHA256SUMS.asc`, `*.AppImage.asc`, and the public key `Tobira-signing-key.asc`.
 
-### 3. Verify a download
+Verify a download:
 
 ```sh
 gpg --import Tobira-signing-key.asc
@@ -113,10 +38,111 @@ sha256sum -c SHA256SUMS
 gpg --verify Tobira-linux-x86_64.AppImage.asc Tobira-linux-x86_64.AppImage
 ```
 
-Then install as usual, for example on Ubuntu/Debian:
+A standalone `.deb` is not signed internally like an APT repository; the detached signature on `SHA256SUMS` covers all packages.
+
+## macOS (codesign + notarization)
+
+Ad-hoc signing works immediately on this Mac, but Gatekeeper blocks ad-hoc builds copied to other Macs:
 
 ```sh
-sudo apt install ./tobira_<version>_amd64.deb
+./scripts/sign-macos.sh --adhoc
 ```
 
-A standalone `.deb` is not signed internally the way a signed APT repository is; the detached GPG signature on `SHA256SUMS` is the direct-download verification. If you later host an APT repository, sign its `Release` file with the same key.
+For distribution, use an Apple Developer ID Application certificate. Put it in your login keychain (or pass a `.p12` with `--p12`), then list identities:
+
+```sh
+security find-identity -v -p codesigning
+```
+
+Store a `notarytool` keychain profile once (use an app-specific password from your Apple ID account page):
+
+```sh
+xcrun notarytool store-credentials tobira-notary \
+  --apple-id "you@example.com" \
+  --team-id "TEAMID" \
+  --password "app-specific-password"
+```
+
+Build, sign, notarize, and staple:
+
+```sh
+./scripts/sign-macos.sh \
+  --identity "Developer ID Application: Your Name (TEAMID)" \
+  --notarize --notary-profile tobira-notary
+```
+
+Or let the script import a `.p12` into a temporary keychain (it is deleted on exit) and detect its identity:
+
+```sh
+./scripts/sign-macos.sh \
+  --p12 ~/Downloads/tobira-developer-id.p12 \
+  --notarize --notary-profile tobira-notary
+```
+
+The P12 password is prompted securely; `TOBIRA_P12_PASSWORD` and `--p12-password-file FILE` are also supported. Instead of a keychain profile, you can set `APPLE_NOTARY_KEY`, `APPLE_NOTARY_KEY_ID`, and `APPLE_NOTARY_ISSUER_ID` for an App Store Connect API key.
+
+The script writes `Tobira.app`, `Tobira-macos-*.app.zip`, `Tobira-macos-*.dmg`, and `SHA256SUMS`, and verifies the signature/stapled ticket. Manual checks:
+
+```sh
+codesign --verify --deep --strict --verbose=2 dist/macos/Tobira.app
+xcrun stapler validate dist/macos/Tobira-macos-*.dmg
+shasum -a 256 -c dist/macos/SHA256SUMS
+```
+
+## Windows (Authenticode)
+
+Windows needs a code-signing certificate from a trusted CA (DigiCert, Sectigo, GlobalSign, SSL.com, etc.) to show a real publisher and avoid SmartScreen warnings. A self-signed certificate is only useful for local testing; other PCs still show an unknown publisher warning.
+
+Use either an exported PFX or a certificate installed in `Cert:\CurrentUser\My`.
+
+```powershell
+# Installed certificate:
+Get-ChildItem Cert:\CurrentUser\My | Format-Table Thumbprint, Subject
+.\scripts\sign-windows.ps1 -Thumbprint <SHA1_THUMBPRINT>
+
+# PFX (prompts for the password securely):
+.\scripts\sign-windows.ps1 -PfxPath C:\keys\tobira-authenticode.pfx
+
+# Or provide the PFX password through the environment:
+$env:TOBIRA_WINDOWS_PFX_PASSWORD = "your-pfx-password"
+.\scripts\sign-windows.ps1 -PfxPath C:\keys\tobira-authenticode.pfx
+```
+
+The script finds `signtool.exe` in the Windows SDK, signs the executable inside the portable package and the `-setup.exe` installer (SHA-256 with timestamp), and fails if any executable is not `Valid`. It writes `Tobira-windows-x86_64.zip`, `Tobira-windows-x86_64-setup.exe`, and `SHA256SUMS`.
+
+Manual checks:
+
+```powershell
+Get-AuthenticodeSignature .\dist\windows\Tobira-windows-x86_64-setup.exe |
+  Format-List Status, SignerCertificate
+signtool verify /pa /v .\dist\windows\Tobira-windows-x86_64-setup.exe
+Get-FileHash .\dist\windows\Tobira-windows-x86_64-setup.exe -Algorithm SHA256
+```
+
+Even with a valid signature, a brand-new OV certificate may still trigger SmartScreen until it builds reputation; EV certificates are usually trusted sooner. Signing proves the publisher and tamper-evidence, not an antivirus scan.
+
+## Optional GitHub Actions secrets
+
+The release workflow can also sign in CI with the same certificates/keys. Add these repository secrets under **Settings → Secrets and variables → Actions**:
+
+| Secret | Used for |
+| --- | --- |
+| `TOBIRA_WINDOWS_PFX_BASE64` | base64 of the Windows PFX file |
+| `TOBIRA_WINDOWS_PFX_PASSWORD` | PFX password |
+| `TOBIRA_GPG_PRIVATE_KEY_BASE64` | base64 of the armored GPG private key |
+| `TOBIRA_GPG_PASSPHRASE` | GPG key passphrase |
+
+With GitHub CLI:
+
+```sh
+base64 -w0 tobira-authenticode.pfx > tobira-authenticode.b64
+gh secret set TOBIRA_WINDOWS_PFX_BASE64 < tobira-authenticode.b64
+gh secret set TOBIRA_WINDOWS_PFX_PASSWORD
+
+gpg --armor --export-secret-keys <KEY_ID> > tobira-gpg-private.asc
+base64 -w0 tobira-gpg-private.asc > tobira-gpg-private.b64
+gh secret set TOBIRA_GPG_PRIVATE_KEY_BASE64 < tobira-gpg-private.b64
+gh secret set TOBIRA_GPG_PASSPHRASE
+```
+
+Delete the temporary `.b64` files afterwards. If the secrets are absent, the workflow still builds unsigned Windows packages and Linux packages without GPG signatures. The Android APK uses the existing `TOBIRA_KEYSTORE_*` secrets.

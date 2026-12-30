@@ -66,10 +66,11 @@ The APK is written to `/tmp/tobira-apk/Tobira-arm64-v8a.apk` and keeps the packa
 
 ```sh
 rune bundle --format tar-gz,deb,appimage   # Linux
+rune bundle --format app,app-zip,dmg       # macOS (requires macOS)
 rune bundle --format win-zip,win-setup     # Windows
 ```
 
-The Linux packages are a `.deb` for Ubuntu/Debian, a `.tar.gz` for Arch/Fedora/other distros, and an `.AppImage`; the Windows packages are a portable `.zip` and a `-setup.exe` installer. See [SIGNING.md](SIGNING.md) for Windows code signing and Linux GPG signing.
+The Linux packages are a `.deb` for Ubuntu/Debian, a `.tar.gz` for Arch/Fedora/other distros, and an `.AppImage`; the Windows packages are a portable `.zip` and a `-setup.exe` installer. To build and sign locally with your own certificate/key, use `scripts/sign-linux.sh`, `scripts/sign-macos.sh`, or `scripts/sign-windows.ps1`; see [SIGNING.md](SIGNING.md) for Windows Authenticode, macOS codesign/notarization, and Linux GPG signing.
 
 ## Tests
 
