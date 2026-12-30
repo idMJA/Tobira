@@ -167,7 +167,8 @@ fn browser_login_card(s: &State, p: Palette, enroll: bool) -> El {
 
 fn scan_card(s: &State, p: Palette) -> El {
     let st = app::strings(s);
-    col()
+    let busy = s.qr_import_busy;
+    let mut card = col()
         .key("link-body-scan")
         .w_full()
         .padding(22.0)
@@ -192,33 +193,72 @@ fn scan_card(s: &State, p: Palette) -> El {
                 .wrap(),
         )
         .child(
-            text(st.desktop_qr_unavailable.to_string())
+            text(st.desktop_scan_hint.to_string())
                 .font(BODY_MEDIUM)
                 .color(p.secondary)
                 .align(rune::Align::Center)
                 .wrap(),
-        )
-        .child(
-            row()
-                .w_full()
-                .justify_center()
-                .pt(4.0)
-                .child(
-                    primary_button(
-                        "link-use-manual",
-                        st.add_manual_button,
-                        true,
-                        p,
-                        |s, tx| {
-                            s.add_name = rune::TextEdit::default();
-                            s.add_secret = rune::TextEdit::default();
-                            s.add_error = None;
-                            s.go(app::Route::AddAccount, tx);
-                        },
-                    )
-                    .min_w(220.0),
-                ),
-        )
+        );
+    if busy {
+        card = card.child(
+            text(st.desktop_scan_busy.to_string())
+                .font(BODY_MEDIUM)
+                .color(p.accent)
+                .align(rune::Align::Center)
+                .wrap(),
+        );
+    }
+    if let Some(err) = &s.qr_import_error {
+        card = card.child(
+            text(err.clone())
+                .font(BODY_MEDIUM)
+                .color(p.danger)
+                .align(rune::Align::Center)
+                .wrap(),
+        );
+    }
+    card.child(
+        col()
+            .key("scan-actions")
+            .w_full()
+            .gap(8.0)
+            .pt(4.0)
+            .child(
+                primary_button(
+                    "scan-paste-clipboard",
+                    st.desktop_scan_paste_clipboard,
+                    !busy,
+                    p,
+                    |s, tx| s.paste_qr_from_clipboard(tx),
+                )
+                .w_full(),
+            )
+            .child(
+                secondary_button(
+                    "scan-choose-file",
+                    st.desktop_scan_choose_file,
+                    !busy,
+                    false,
+                    p,
+                    |s, tx| s.choose_qr_image(tx),
+                )
+                .w_full(),
+            )
+            .child(
+                row().w_full().justify_center().pt(2.0).child(text_button(
+                    "link-use-manual",
+                    st.add_manual_button,
+                    p.secondary,
+                    true,
+                    |s, tx| {
+                        s.add_name = rune::TextEdit::default();
+                        s.add_secret = rune::TextEdit::default();
+                        s.add_error = None;
+                        s.go(app::Route::AddAccount, tx);
+                    },
+                )),
+            ),
+    )
 }
 
 pub fn view_link(s: &State, p: Palette, account_id: &str) -> El {

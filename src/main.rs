@@ -159,6 +159,39 @@ mod tests {
         rt.frame(1.0 / 60.0);
     }
 
+    fn pump_until(rt: &mut Runtime<app::State>, mut done: impl FnMut(&app::State) -> bool) {
+        for _ in 0..300 {
+            rt.update(|s, tx| {
+                app::poll(s, 0.0, tx);
+            });
+            rt.frame(1.0 / 60.0);
+            if done(&rt.state) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("timed out waiting for state");
+    }
+
+    fn qr_png_bytes() -> Vec<u8> {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAGQAAABkAQMAAABKLAcXAAAABlBMVEUAAAD///+l2Z/dAAAAAnRSTlP//8i138cAAAAJcEhZcwAACxIAAAsSAdLdfvwAAACQSURBVDiNvdPBCQQxDENRdfD771IdaLEHlhyjgV1fzMshsY2jnKE/SBIWkyqRYG/qJHA21ZLeiTlplRA4esiVpLnmnBlXmrDY3EixZrgqBYOZUycF2U7cCTwv2+oUwBiZTknknXAlSWwNTw/XYt73VtFJ0y8mL8Te80IRzy++V6be7D9utFs+e/Cd2Z3O+L0+m6LyVxtZqQkAAAAASUVORK5CYII=")
+            .unwrap()
+    }
+
+    fn scan_test_state(name: &str) -> (app::State, std::path::PathBuf) {
+        let (mut s, dir) = temp_state(name);
+        s.vault
+            .accounts
+            .push(Account::new("a1", "Main", "JBSWY3DPEHPK3PXP"));
+        s.vault
+            .sessions
+            .insert("a1".into(), RiotSession::new("a1", Default::default()));
+        s.route = app::Route::ScanSignIn;
+        (s, dir)
+    }
+
     #[test]
     fn tapping_fab_opens_sheet_and_manual_goes_to_add_account() {
         let mut rt = Runtime::new(app::State::in_memory(), view::view, (440.0, 780.0), Env::default());
@@ -659,6 +692,123 @@ mod tests {
         assert_eq!(s.dialog, None);
         assert!(s.qr_request.is_none());
         assert!(s.qr_selected.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn scan_view_pastes_qr_text_image_and_copied_file_from_clipboard() {
+        for (name, content) in [
+            (
+                "scan-clip-text",
+                rune::ClipboardContent::new("abc-1:eu"),
+            ),
+            (
+                "scan-clip-image",
+                rune::ClipboardContent::new("caption").with_image(
+                    rune::ClipboardImage::from_png(qr_png_bytes()).unwrap(),
+                ),
+            ),
+        ] {
+            let (s, dir) = scan_test_state(name);
+            let board = rune::clipboard::memory();
+            board.set_content(content);
+            let mut rt = Runtime::new(s, view::view, (440.0, 780.0), Env::default());
+            rt.use_clipboard(&board);
+            rt.frame(0.0);
+            assert!(rt.find("scan-paste-clipboard").is_some());
+            assert!(rt.find("scan-choose-file").is_some());
+            assert!(rt.find("link-use-manual").is_some());
+            tap(&mut rt, "scan-paste-clipboard");
+            pump_until(&mut rt, |s| s.dialog == Some(app::Dialog::QrSignIn));
+            assert_eq!(
+                rt.state.qr_request,
+                Some(app::QrRequest {
+                    suuid: "abc-1".into(),
+                    cluster: "eu".into()
+                })
+            );
+            assert_eq!(rt.state.qr_selected.as_deref(), Some("a1"));
+            assert!(rt.state.qr_import_error.is_none());
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        let (s, dir) = scan_test_state("scan-clip-files");
+        let png_path = dir.join("riot-qr.png");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&png_path, qr_png_bytes()).unwrap();
+        let board = rune::clipboard::memory();
+        board.set_content(
+            rune::ClipboardContent::default().with_files(vec![png_path.clone()]),
+        );
+        let mut rt = Runtime::new(s, view::view, (440.0, 780.0), Env::default());
+        rt.use_clipboard(&board);
+        rt.frame(0.0);
+        tap(&mut rt, "scan-paste-clipboard");
+        pump_until(&mut rt, |s| s.dialog == Some(app::Dialog::QrSignIn));
+        assert_eq!(rt.state.qr_request.as_ref().map(|q| q.suuid.as_str()), Some("abc-1"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn scan_view_reports_empty_clipboard_and_non_riot_text() {
+        let (s, dir) = scan_test_state("scan-clip-errors");
+        let board = rune::clipboard::memory();
+        let mut rt = Runtime::new(s, view::view, (440.0, 780.0), Env::default());
+        rt.use_clipboard(&board);
+        rt.frame(0.0);
+        tap(&mut rt, "scan-paste-clipboard");
+        pump_until(&mut rt, |s| !s.qr_import_busy);
+        assert_eq!(rt.state.dialog, None);
+        assert_eq!(
+            rt.state.qr_import_error.as_deref(),
+            Some(app::strings(&rt.state).desktop_scan_empty)
+        );
+
+        board.set_text("definitely not a riot qr");
+        tap(&mut rt, "scan-paste-clipboard");
+        pump_until(&mut rt, |s| !s.qr_import_busy);
+        assert_eq!(rt.state.dialog, None);
+        assert_eq!(
+            rt.state.qr_import_error.as_deref(),
+            Some(app::strings(&rt.state).desktop_scan_invalid_qr)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn scan_view_chooses_qr_image_file_and_rejects_bad_image() {
+        let (s, dir) = scan_test_state("scan-choose-file");
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("qr.png");
+        let bad = dir.join("bad.png");
+        std::fs::write(&good, qr_png_bytes()).unwrap();
+        std::fs::write(&bad, b"not an image").unwrap();
+        let mut rt = Runtime::new(s, view::view, (440.0, 780.0), Env::default());
+        rt.frame(0.0);
+        tap(&mut rt, "scan-choose-file");
+        let (kind, options) = rt.file_dialog().expect("choose file dialog should open");
+        assert_eq!(kind, rune::FileDialogKind::Open);
+        assert_eq!(options.title, app::strings(&rt.state).desktop_scan_choose_file);
+        assert_eq!(options.filters.len(), 1);
+        assert!(options.filters[0].1.iter().any(|ext| ext == "png"));
+        rt.resolve_file_dialog(Some(good)).unwrap();
+        pump_until(&mut rt, |s| s.dialog == Some(app::Dialog::QrSignIn));
+        assert_eq!(rt.state.qr_request.as_ref().map(|q| q.cluster.as_str()), Some("eu"));
+
+        rt.update(|s, tx| {
+            s.close_dialog(tx);
+            s.qr_import_error = None;
+            s.qr_import_busy = false;
+        });
+        rt.frame(0.0);
+        tap(&mut rt, "scan-choose-file");
+        rt.resolve_file_dialog(Some(bad)).unwrap();
+        pump_until(&mut rt, |s| !s.qr_import_busy);
+        assert_eq!(rt.state.dialog, None);
+        assert_eq!(
+            rt.state.qr_import_error.as_deref(),
+            Some(app::strings(&rt.state).desktop_scan_bad_image)
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

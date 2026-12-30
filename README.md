@@ -8,12 +8,22 @@ A small authenticator for Riot Mobile, built as one shared [Rune](https://github
 - Add accounts by:
   - **Android:** signing in on Riot's page inside an in-app WebView to enroll Riot Mobile automatically, or linking an existing account session; or pasting a Riot Mobile key / Tobira transfer code (`TOBIRA1-...`).
   - **Desktop:** signing in through a temporary browser window opened on Riot's account page, or pasting a Riot Mobile key / Tobira transfer code as a fallback. Tobira launches an installed Chromium-family browser (Chrome, Chromium, Brave, or Edge; override with `TOBIRA_BROWSER`) using an isolated temporary profile, waits for the Riot session cookies, then closes the browser and deletes the profile before linking the account.
-- Approve Riot QR sign-ins from the dialog opened by a push request, and scan the QR shown on another device with the Android camera (**Sign in with Riot QR**). Desktop has no camera scanner host.
+- Approve Riot QR sign-ins from the dialog opened by a push request, and sign in with the QR shown on another device (**Sign in with Riot QR**). On Android, scan it with the camera; on desktop, paste the QR image or QR text from the clipboard, paste a copied image-file path, or choose a QR image file (PNG, JPG, WebP, GIF, or BMP).
 - Foreground-only push approvals over FCM/MCS. Push starts while the app is active and stops when it is hidden or backgrounded; there is no background service or notification.
 - Encrypted local vault. Optional Google Drive `appDataFolder` sync and password-encrypted local backup/restore; see [BACKUP.md](BACKUP.md).
 - English and Indonesian, OLED black theme, transfer codes for moving accounts between devices.
 - Optional **App lock** (PIN or password, shared by desktop and Android) in `Settings → Security`: Tobira asks for it on launch, after 5 minutes without input, when the window is hidden/minimized, or when the Android app goes to the background. The vault and backup device keys are wrapped with a key derived from the PIN/password (PBKDF2-HMAC-SHA256) and the standalone key files/credential entries are removed while locked; the derived key itself is never stored. Forgetting the PIN/password means the vault can't be unlocked.
 - Desktop shell: single running instance, tray icon (Show / Quit), and a **Launch at login** toggle in Settings.
+
+## Previews
+
+| Home | Add account | QR import | Approve QR |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/home.png" width="180" alt="Home screen with Riot Mobile codes"> | <img src="docs/screenshots/add-account.png" width="180" alt="Add account from a Riot Mobile key"> | <img src="docs/screenshots/scan-qr.png" width="180" alt="Import a Riot QR from the clipboard or an image file"> | <img src="docs/screenshots/qr-approval.png" width="180" alt="Approve a Riot QR sign-in"> |
+| **Settings** | **Backup** | **App lock** | **Login request** |
+| <img src="docs/screenshots/settings.png" width="180" alt="Settings and security options"> | <img src="docs/screenshots/backup.png" width="180" alt="Encrypted local backup"> | <img src="docs/screenshots/lock.png" width="180" alt="App lock PIN screen"> | <img src="docs/screenshots/push-approval.png" width="180" alt="Approve a Riot login request"> |
+
+These are headless renders from the demo scenes in `src/scenes.rs`; run `cargo run --bin Tobira --offline -- --scene demo-home --snap home.png` to reproduce one.
 
 ## Platforms
 
@@ -38,7 +48,7 @@ Headless snapshots and scenes work without opening a window, for example:
 cargo run --bin Tobira --offline -- --scene demo-home --snap /tmp/tobira-home.png
 ```
 
-Scenes include `demo-home`, `demo-home-id`, `demo-home-oled`, `demo-home-empty`, `demo-add`, `demo-settings`, `demo-accounts`, `demo-backup`, `demo-backup-drive`, `demo-link`, `demo-link-enroll`, `demo-scan`, `demo-qr-dialog`, `demo-push-dialog`, and the dialog variants in `src/scenes.rs`.
+Scenes include `demo-home`, `demo-home-id`, `demo-home-oled`, `demo-home-empty`, `demo-add`, `demo-settings`, `demo-accounts`, `demo-backup`, `demo-backup-drive`, `demo-link`, `demo-link-enroll`, `demo-scan`, `demo-lock`, `demo-qr-dialog`, `demo-push-dialog`, and the dialog variants in `src/scenes.rs`.
 
 `rune dev` also works for live UI iteration (`src/view.rs` and `src/ui/**/*.rs` are patched in place).
 
@@ -58,7 +68,7 @@ The APK is written to `/tmp/tobira-apk/Tobira-arm64-v8a.apk` and keeps the packa
 cargo test --bin Tobira --offline
 ```
 
-Covers TOTP/QR/transfer/vault/backup/sync/crypto/push/Drive/scan logic, UI and app flows through Rune's headless `Runtime`/`Tx`, Android login/scanner event handling, desktop browser login helpers/state (cookie and account-page detection, DevTools protocol client, login phases and replace dialog), settings row hover behavior, and desktop launch-at-login state. Set `TOBIRA_TEST_BROWSER=/path/to/chrome` to also run the headless browser/CDP smoke test.
+Covers TOTP/QR/transfer/vault/backup/sync/crypto/push/Drive/scan logic, desktop QR image decoding and clipboard/file import, UI and app flows through Rune's headless `Runtime`/`Tx`, Android login/scanner event handling, desktop browser login helpers/state (cookie and account-page detection, DevTools protocol client, login phases and replace dialog), settings row hover behavior, and desktop launch-at-login state. Set `TOBIRA_TEST_BROWSER=/path/to/chrome` to also run the headless browser/CDP smoke test.
 
 ## Rune pin
 

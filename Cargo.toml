@@ -15,7 +15,7 @@ path = "src/main.rs"
 hot = ["rune/hot"]
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "3a1c368dc7fddbf0cf7d3998d3397309da29fafa" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "3a1c368dc7fddbf0cf7d3998d3397309da29fafa", features = ["native-file-dialog"] }
 rune-core = { git = "https://github.com/anomalyco/rune", rev = "3a1c368dc7fddbf0cf7d3998d3397309da29fafa", default-features = false }
 aes-gcm = "0.10"
 base64 = "0.22"

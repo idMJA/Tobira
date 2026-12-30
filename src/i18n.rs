@@ -316,7 +316,15 @@ pub struct Strings {
     pub browser_login_closed: &'static str,
     pub browser_login_open: &'static str,
     pub desktop_drive_unavailable: &'static str,
-    pub desktop_qr_unavailable: &'static str,
+    pub desktop_scan_hint: &'static str,
+    pub desktop_scan_paste_clipboard: &'static str,
+    pub desktop_scan_choose_file: &'static str,
+    pub desktop_scan_image_filter: &'static str,
+    pub desktop_scan_busy: &'static str,
+    pub desktop_scan_empty: &'static str,
+    pub desktop_scan_no_qr: &'static str,
+    pub desktop_scan_bad_image: &'static str,
+    pub desktop_scan_invalid_qr: &'static str,
 }
 
 pub const EN_US: Strings = Strings {
@@ -589,7 +597,15 @@ pub const EN_US: Strings = Strings {
             browser_login_closed: "The browser window closed before sign-in finished.",
             browser_login_open: "Open browser",
             desktop_drive_unavailable: "Google Drive sync isn't available in this desktop build. Use the encrypted local backup below.",
-            desktop_qr_unavailable: "Scanning Riot's sign-in QR needs a camera. Approve the QR inside Tobira on Android or paste a key from another device here.",
+            desktop_scan_hint: "Paste a Riot sign-in QR copied as an image or text, or choose a QR image file from this device.",
+            desktop_scan_paste_clipboard: "Paste from clipboard",
+            desktop_scan_choose_file: "Choose QR image file",
+            desktop_scan_image_filter: "Images",
+            desktop_scan_busy: "Reading QR code...",
+            desktop_scan_empty: "The clipboard is empty. Copy a Riot QR image or QR text, then try again.",
+            desktop_scan_no_qr: "No QR code found in that image. Try another screenshot or enter the Riot key manually.",
+            desktop_scan_bad_image: "Couldn't read that image. Choose a PNG, JPG, or WebP picture of the QR code.",
+            desktop_scan_invalid_qr: "That QR code isn't a Riot sign-in code.",
 };
 
 pub const ID_ID: Strings = Strings {
@@ -862,7 +878,15 @@ pub const ID_ID: Strings = Strings {
             browser_login_closed: "Jendela browser ditutup sebelum login selesai.",
             browser_login_open: "Buka browser",
             desktop_drive_unavailable: "Sinkronisasi Google Drive tidak tersedia di build desktop ini. Gunakan cadangan lokal terenkripsi di bawah.",
-            desktop_qr_unavailable: "Memindai QR masuk Riot memerlukan kamera. Setujui QR di Tobira untuk Android atau tempel kunci dari perangkat lain di sini.",
+            desktop_scan_hint: "Tempel QR masuk Riot yang disalin sebagai gambar atau teks, atau pilih file gambar QR dari perangkat ini.",
+            desktop_scan_paste_clipboard: "Tempel dari clipboard",
+            desktop_scan_choose_file: "Pilih file gambar QR",
+            desktop_scan_image_filter: "Gambar",
+            desktop_scan_busy: "Membaca kode QR...",
+            desktop_scan_empty: "Clipboard kosong. Salin gambar QR atau teks QR Riot, lalu coba lagi.",
+            desktop_scan_no_qr: "Kode QR tidak ditemukan di gambar itu. Coba tangkapan layar lain atau masukkan kunci Riot secara manual.",
+            desktop_scan_bad_image: "Tidak bisa membaca gambar itu. Pilih gambar QR berformat PNG, JPG, atau WebP.",
+            desktop_scan_invalid_qr: "Kode QR itu bukan kode masuk Riot.",
 };
 
 pub fn strings_for(lang: AppLang) -> Strings {

@@ -244,6 +244,19 @@ pub enum BackupIoDone {
     Read(Result<String, String>),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QrImportOutcome {
+    Found(String),
+    NoQr,
+    InvalidImage,
+    Empty,
+}
+
+#[derive(Clone, Debug)]
+pub struct QrImportDone {
+    pub outcome: QrImportOutcome,
+}
+
 static NEXT_HOST_REQUEST: AtomicI64 = AtomicI64::new(1);
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -482,6 +495,9 @@ pub struct State {
     pub login_job: Latest<LoginDone>,
     pub desktop_login: Option<DesktopLoginState>,
     pub scan_request: Option<i64>,
+    pub qr_import_busy: bool,
+    pub qr_import_error: Option<String>,
+    pub qr_import_job: Latest<QrImportDone>,
     pub local_io_job: Latest<BackupIoDone>,
     pub local_io_active: bool,
     pub last_active: bool,
@@ -602,6 +618,9 @@ impl State {
             login_job: Latest::default(),
             desktop_login: None,
             scan_request: None,
+            qr_import_busy: false,
+            qr_import_error: None,
+            qr_import_job: Latest::default(),
             local_io_job: Latest::default(),
             local_io_active: false,
             last_active: false,
@@ -761,6 +780,7 @@ impl State {
         self.geo_job.cancel();
         self.push_response_job.cancel();
         self.login_job.cancel();
+        self.qr_import_job.cancel();
         self.local_io_job.cancel();
         if let Some(session) = self.login.take() {
             #[cfg(target_os = "android")]
@@ -786,6 +806,8 @@ impl State {
         self.push_busy = false;
         self.push_place = None;
         self.scan_request = None;
+        self.qr_import_busy = false;
+        self.qr_import_error = None;
         self.activating = None;
         self.drive_job_active = None;
         self.drive_syncing = false;
@@ -946,6 +968,12 @@ impl State {
         self.geo_generation = self.geo_generation.wrapping_add(1);
     }
 
+    fn reset_qr_import(&mut self) {
+        self.qr_import_job.cancel();
+        self.qr_import_busy = false;
+        self.qr_import_error = None;
+    }
+
     fn clear_dialog_inputs(&mut self) {
         self.delete_input = TextEdit::default();
         self.pw_current = TextEdit::default().secure();
@@ -958,6 +986,9 @@ impl State {
     }
 
     pub fn go(&mut self, route: Route, tx: &mut Tx) {
+        if self.route != route {
+            self.reset_qr_import();
+        }
         #[cfg(target_os = "android")]
         {
             match route {
@@ -2680,6 +2711,84 @@ impl State {
         changed
     }
 
+    pub fn paste_qr_from_clipboard(&mut self, tx: &mut Tx) {
+        if self.qr_import_busy || self.locked || !matches!(self.route, Route::ScanSignIn) {
+            return;
+        }
+        self.qr_import_error = None;
+        self.qr_import_busy = true;
+        tx.read_clipboard(|state: &mut State, content: &rune::ClipboardContent, tx: &mut Tx| {
+            if state.locked || !matches!(state.route, Route::ScanSignIn) {
+                state.qr_import_busy = false;
+                tx.instant();
+                return;
+            }
+            let source = if let Some(image) = content.image() {
+                QrImportSource::Image(image.png().to_vec())
+            } else if !content.files().is_empty() {
+                QrImportSource::Files(content.files().iter().take(8).cloned().collect())
+            } else if !content.text().is_empty() {
+                QrImportSource::Text(content.text().to_string())
+            } else {
+                QrImportSource::Empty
+            };
+            state.start_qr_import(source, tx);
+        });
+        tx.instant();
+    }
+
+    pub fn choose_qr_image(&mut self, tx: &mut Tx) {
+        if self.qr_import_busy || self.locked || !matches!(self.route, Route::ScanSignIn) {
+            return;
+        }
+        let st = strings(self);
+        let options = rune::FileDialogOptions {
+            title: st.desktop_scan_choose_file.to_string(),
+            filters: vec![(
+                st.desktop_scan_image_filter.to_string(),
+                vec![
+                    "png".into(),
+                    "jpg".into(),
+                    "jpeg".into(),
+                    "webp".into(),
+                    "gif".into(),
+                    "bmp".into(),
+                ],
+            )],
+            ..Default::default()
+        };
+        self.qr_import_error = None;
+        self.qr_import_busy = true;
+        tx.pick_file(options, move |state: &mut State, result, tx| {
+            match result {
+                Ok(Some(handle)) => {
+                    state.qr_import_job.request((), move |_| QrImportDone {
+                        outcome: decode_qr_file_handle(&handle),
+                    });
+                }
+                Ok(None) => {
+                    state.qr_import_busy = false;
+                }
+                Err(_) => {
+                    state.qr_import_busy = false;
+                    let msg = strings(state).desktop_scan_bad_image;
+                    state.qr_import_error = Some(msg.to_string());
+                }
+            }
+            tx.instant();
+        });
+        tx.instant();
+    }
+
+    fn start_qr_import(&mut self, source: QrImportSource, tx: &mut Tx) {
+        self.qr_import_busy = true;
+        self.qr_import_error = None;
+        self.qr_import_job.request((), move |_| QrImportDone {
+            outcome: decode_qr_source(source),
+        });
+        tx.instant();
+    }
+
     /// Handles a scanned Riot sign-in QR payload; returns false when the payload is not one.
     pub fn handle_qr_scan(&mut self, raw: &str, tx: &mut Tx) -> bool {
         let Some((suuid, cluster)) = qr::parse_sign_in(raw) else {
@@ -2695,6 +2804,7 @@ impl State {
         self.qr_approve_error = None;
         self.qr_info_loading = false;
         self.qr_approve_busy = false;
+        self.reset_qr_import();
         self.open_dialog(Dialog::QrSignIn, tx);
         self.load_qr_info(tx);
         tx.instant();
@@ -3021,6 +3131,82 @@ fn app_active() -> bool {
     }
 }
 
+enum QrImportSource {
+    Image(Vec<u8>),
+    Files(Vec<std::path::PathBuf>),
+    Text(String),
+    Empty,
+}
+
+fn decode_qr_file_handle(handle: &rune::FileHandle) -> QrImportOutcome {
+    use std::io::Read;
+    let max = crate::core::scan::MAX_QR_IMAGE_BYTES;
+    if handle.size().is_some_and(|size| size == 0 || size > max as u64) {
+        return QrImportOutcome::InvalidImage;
+    }
+    let reader = match handle.reader() {
+        Ok(reader) => reader,
+        Err(_) => return QrImportOutcome::InvalidImage,
+    };
+    let mut bytes = Vec::new();
+    if reader.take(max as u64 + 1).read_to_end(&mut bytes).is_err() || bytes.len() > max {
+        return QrImportOutcome::InvalidImage;
+    }
+    match crate::core::scan::decode_qr_image_bytes(&bytes) {
+        Ok(Some(raw)) => QrImportOutcome::Found(raw),
+        Ok(None) => QrImportOutcome::NoQr,
+        Err(()) => QrImportOutcome::InvalidImage,
+    }
+}
+
+fn decode_qr_source(source: QrImportSource) -> QrImportOutcome {
+    use crate::core::scan;
+    match source {
+        QrImportSource::Image(bytes) => match scan::decode_qr_image_bytes(&bytes) {
+            Ok(Some(raw)) => QrImportOutcome::Found(raw),
+            Ok(None) => QrImportOutcome::NoQr,
+            Err(()) => QrImportOutcome::InvalidImage,
+        },
+        QrImportSource::Files(paths) => {
+            let mut saw_valid = false;
+            for path in paths.iter().take(8) {
+                if !path.is_file() {
+                    continue;
+                }
+                match scan::decode_qr_image_file(path) {
+                    Ok(Some(raw)) => return QrImportOutcome::Found(raw),
+                    Ok(None) => saw_valid = true,
+                    Err(()) => {}
+                }
+            }
+            if saw_valid {
+                QrImportOutcome::NoQr
+            } else {
+                QrImportOutcome::InvalidImage
+            }
+        }
+        QrImportSource::Text(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return QrImportOutcome::Empty;
+            }
+            if qr::parse_sign_in(trimmed).is_some() {
+                return QrImportOutcome::Found(trimmed.to_string());
+            }
+            let path = std::path::Path::new(trimmed);
+            if path.is_file() {
+                return match scan::decode_qr_image_file(path) {
+                    Ok(Some(raw)) => QrImportOutcome::Found(raw),
+                    Ok(None) => QrImportOutcome::NoQr,
+                    Err(()) => QrImportOutcome::InvalidImage,
+                };
+            }
+            QrImportOutcome::Found(trimmed.to_string())
+        }
+        QrImportSource::Empty => QrImportOutcome::Empty,
+    }
+}
+
 #[cfg(target_os = "android")]
 fn read_backup_handle(handle: &rune::FileHandle) -> Result<String, String> {
     use std::io::Read;
@@ -3049,6 +3235,7 @@ pub fn setup(s: &mut State, waker: rune::Waker) {
     s.geo_job.set_waker(waker.clone());
     s.push_response_job.set_waker(waker.clone());
     s.login_job.set_waker(waker.clone());
+    s.qr_import_job.set_waker(waker.clone());
     s.local_io_job.set_waker(waker.clone());
     crate::android_host::set_waker(waker.clone());
     crate::desktop_login::set_waker(waker.clone());
@@ -3125,6 +3312,33 @@ pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
 
     #[cfg(not(target_os = "android"))]
     if s.handle_desktop_login_events(tx) {
+        changed = true;
+    }
+
+    if let Some(done) = s.qr_import_job.take() {
+        s.qr_import_busy = false;
+        if !s.locked && matches!(s.route, Route::ScanSignIn) {
+            match done.outcome {
+                QrImportOutcome::Found(raw) => {
+                    if !s.handle_qr_scan(&raw, tx) {
+                        let msg = strings(s).desktop_scan_invalid_qr;
+                        s.qr_import_error = Some(msg.to_string());
+                    }
+                }
+                QrImportOutcome::NoQr => {
+                    let msg = strings(s).desktop_scan_no_qr;
+                    s.qr_import_error = Some(msg.to_string());
+                }
+                QrImportOutcome::InvalidImage => {
+                    let msg = strings(s).desktop_scan_bad_image;
+                    s.qr_import_error = Some(msg.to_string());
+                }
+                QrImportOutcome::Empty => {
+                    let msg = strings(s).desktop_scan_empty;
+                    s.qr_import_error = Some(msg.to_string());
+                }
+            }
+        }
         changed = true;
     }
 

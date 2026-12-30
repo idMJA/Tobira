@@ -114,6 +114,11 @@ pub fn scenes() -> &'static [(&'static str, fn(&mut app::State))] {
             scene_demo_vault(s);
             s.route = app::Route::ScanSignIn;
         }),
+        ("demo-lock", |s| {
+            scene_demo_vault(s);
+            s.locked = true;
+            s.lock_mode = Some(crate::store::LockMode::Pin);
+        }),
         ("demo-add-sheet", |s| {
             scene_demo_vault(s);
             s.dialog = Some(app::Dialog::AddSheet);
