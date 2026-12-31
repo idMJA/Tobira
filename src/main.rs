@@ -1393,6 +1393,30 @@ mod tests {
         assert_ne!(after, before);
     }
     #[test]
+    fn language_picker_lists_all_languages_and_saves_new_choice() {
+        let mut rt = Runtime::new(
+            app::State::in_memory(),
+            view::view,
+            (440.0, 780.0),
+            Env::default(),
+        );
+        rt.update(|s, _| s.route = app::Route::Settings);
+        rt.frame(0.0);
+        tap(&mut rt, "settings-language");
+        for lang in crate::i18n::AppLang::ALL {
+            assert!(
+                rt.find(&format!("lang-{}", lang.code())).is_some(),
+                "missing picker row for {}",
+                lang.code()
+            );
+        }
+        tap(&mut rt, "lang-es_ES");
+        assert_eq!(rt.state.prefs.lang, "es_ES");
+        assert_eq!(rt.state.dialog, None);
+        assert_eq!(app::strings(&rt.state).language_title, "Idioma");
+    }
+
+    #[test]
     fn app_lock_starts_locked_and_unlocks_without_loading_vault() {
         let dir = std::env::temp_dir().join(format!(
             "tobira-app-lock-start-{}-{}",

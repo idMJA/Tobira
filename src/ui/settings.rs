@@ -78,9 +78,15 @@ pub fn view(s: &State, p: Palette) -> El {
             .items_center()
             .child(text(st.language_title).font(BODY_LARGE).color(p.text).grow(1.0))
             .child(
-                text(current_lang.native_name())
-                    .font(BODY_MEDIUM)
-                    .color(p.secondary),
+                row()
+                    .gap(8.0)
+                    .items_center()
+                    .child(language_flag(current_lang, p))
+                    .child(
+                        text(current_lang.native_name())
+                            .font(BODY_MEDIUM)
+                            .color(p.secondary),
+                    ),
             )
             .child(icon(&ICON_ARROW, 18.0).color(p.muted)),
         );
@@ -688,6 +694,14 @@ pub fn delete_dialog(s: &State, p: Palette, _id: &str) -> El {
     dialog_backdrop(d, p)
 }
 
+fn language_flag(lang: AppLang, p: Palette) -> El {
+    el()
+        .size(24.0, 16.0)
+        .radius(2.0)
+        .pixels(crate::i18n::flag_pixels(lang))
+        .border(1.0, p.hairline)
+}
+
 pub fn language_dialog(s: &State, p: Palette) -> El {
     let st = app::strings(s);
     let current = app::lang(s);
@@ -698,9 +712,13 @@ pub fn language_dialog(s: &State, p: Palette) -> El {
         .map(Dialog::trigger_key)
         .unwrap_or_default();
 
-    let mut list = col().w_full().gap(2.0);
+    let mut list = col()
+        .w_full()
+        .gap(2.0)
+        .max_h(320.0)
+        .scroll(ScrollSpec::default());
     let mut shown = 0;
-    for lang in AppLang::ALL {
+    for &lang in AppLang::ALL {
         let hay = format!("{} {} {}", lang.native_name(), lang.code(), lang.code().replace('_', "-")).to_lowercase();
         if !query.is_empty() && !hay.contains(&query) {
             continue;
@@ -727,6 +745,7 @@ pub fn language_dialog(s: &State, p: Palette) -> El {
             .hover(p.text.alpha(0.06))
             .press(p.text.alpha(0.10))
             .on_press(on_press)
+            .child(language_flag(lang, p))
             .child(
                 col()
                     .grow(1.0)

@@ -23,10 +23,16 @@ fn cache_key(lat: f64, lon: f64, lang: &str) -> (i64, i64, String) {
 }
 
 fn normalize_language(lang: &str) -> &'static str {
-    if lang.to_ascii_lowercase().starts_with("id") {
-        "id"
-    } else {
-        "en"
+    let lower = lang.to_ascii_lowercase();
+    let short = lower.split(['_', '-']).next().unwrap_or("");
+    match short {
+        "id" => "id",
+        "es" => "es",
+        "pt" => "pt",
+        "fr" => "fr",
+        "de" => "de",
+        "ru" => "ru",
+        _ => "en",
     }
 }
 
@@ -186,6 +192,8 @@ mod tests {
         assert_eq!(normalize_language("id"), "id");
         assert_eq!(normalize_language("id_ID"), "id");
         assert_eq!(normalize_language("en_US"), "en");
-        assert_eq!(normalize_language("fr"), "en");
+        assert_eq!(normalize_language("fr"), "fr");
+        assert_eq!(normalize_language("es_ES"), "es");
+        assert_eq!(normalize_language("xx"), "en");
     }
 }

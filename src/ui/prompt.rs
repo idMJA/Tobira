@@ -4,7 +4,6 @@ use rune::{El, Tx, col, el, row, text};
 
 use crate::app::{self, State};
 use crate::core::push;
-use crate::i18n::AppLang;
 use crate::ui::{
     BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, Palette, TITLE_MEDIUM, dialog_actions, dialog_backdrop,
     text_button,
@@ -42,23 +41,6 @@ fn prompt_shell(s: &State, p: Palette, title: &str, busy: bool) -> El {
         .child(text(title.to_string()).font(crate::ui::TITLE_LARGE).color(p.text))
 }
 
-fn format_qr_time(ms: i64, lang: AppLang) -> String {
-    let t = rune::LocalTime::at(ms);
-    let months = match lang {
-        AppLang::EnUs => [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ],
-        AppLang::IdId => [
-            "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-        ],
-    };
-    let month = months
-        .get(t.month.saturating_sub(1) as usize)
-        .copied()
-        .unwrap_or("");
-    format!("{} {} {:02}:{:02}", t.day, month, t.hour, t.minute)
-}
-
 fn radio_dot(selected: bool, p: Palette) -> El {
     let mut dot = el()
         .size(18.0, 18.0)
@@ -73,7 +55,6 @@ fn radio_dot(selected: bool, p: Palette) -> El {
 
 pub fn qr_dialog(s: &State, p: Palette) -> El {
     let st = app::strings(s);
-    let lang = app::lang(s);
     let linked: Vec<String> = s
         .vault
         .accounts
@@ -130,7 +111,7 @@ pub fn qr_dialog(s: &State, p: Palette) -> El {
             let ms = if ts < 10_000_000_000 { ts * 1000 } else { ts };
             details.push('\n');
             details.push_str(st.qr_request_time);
-            details.push_str(&format_qr_time(ms, lang));
+            details.push_str(&st.qr_time(ms));
         }
         body = body.child(
             text(details)

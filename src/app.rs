@@ -2859,10 +2859,7 @@ impl State {
     fn lookup_geo(&mut self, target: GeoTarget, lat: f64, lon: f64, tx: &mut Tx) {
         self.geo_generation = self.geo_generation.wrapping_add(1);
         let generation = self.geo_generation;
-        let lang_code = match lang(self) {
-            AppLang::IdId => "id",
-            AppLang::EnUs => "en",
-        };
+        let lang_code = lang(self).geo_code();
         self.geo_job.request((), move |_| {
             let place = crate::core::geocode::reverse(lat, lon, lang_code);
             GeoDone {
