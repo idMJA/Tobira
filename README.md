@@ -19,9 +19,9 @@ A small authenticator for Riot Mobile, built as one shared [Rune](https://github
 
 | Home | Add account | QR import | Approve QR |
 | --- | --- | --- | --- |
-| <img src="docs/screenshots/home.png" width="180" alt="Home screen with Riot Mobile codes"> | <img src="docs/screenshots/add-account.png" width="180" alt="Add account from a Riot Mobile key"> | <img src="docs/screenshots/scan-qr.png" width="180" alt="Import a Riot QR from the clipboard or an image file"> | <img src="docs/screenshots/qr-approval.png" width="180" alt="Approve a Riot QR sign-in"> |
+| <img src="assets/screenshots/home.png" width="180" alt="Home screen with Riot Mobile codes"> | <img src="assets/screenshots/add-account.png" width="180" alt="Add account from a Riot Mobile key"> | <img src="assets/screenshots/scan-qr.png" width="180" alt="Import a Riot QR from the clipboard or an image file"> | <img src="assets/screenshots/qr-approval.png" width="180" alt="Approve a Riot QR sign-in"> |
 | **Settings** | **Backup** | **App lock** | **Login request** |
-| <img src="docs/screenshots/settings.png" width="180" alt="Settings and security options"> | <img src="docs/screenshots/backup.png" width="180" alt="Encrypted local backup"> | <img src="docs/screenshots/lock.png" width="180" alt="App lock PIN screen"> | <img src="docs/screenshots/push-approval.png" width="180" alt="Approve a Riot login request"> |
+| <img src="assets/screenshots/settings.png" width="180" alt="Settings and security options"> | <img src="assets/screenshots/backup.png" width="180" alt="Encrypted local backup"> | <img src="assets/screenshots/lock.png" width="180" alt="App lock PIN screen"> | <img src="assets/screenshots/push-approval.png" width="180" alt="Approve a Riot login request"> |
 
 These are headless renders from the demo scenes in `src/scenes.rs`; run `cargo run --bin Tobira --offline -- --scene demo-home --snap home.png` to reproduce one.
 
