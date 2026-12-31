@@ -37,7 +37,6 @@ jobs:
         run: cargo test --bin Tobira --locked
 
   android:
-    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -101,7 +100,6 @@ jobs:
           if-no-files-found: error
 
   linux:
-    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -223,7 +221,6 @@ jobs:
           if-no-files-found: error
 
   windows:
-    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -312,7 +309,7 @@ jobs:
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, linux, windows]
+    needs: [test, android, linux, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
