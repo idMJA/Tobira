@@ -11,7 +11,8 @@ Each language is one file in this folder. The UI reads strings through
    copied `flag()` function at it.
 3. In `mod.rs`, add `mod <locale>;`, re-export its `STRINGS`, and add one entry
    to the `languages!` list with its locale code, native name, geocoder code,
-   and module name.
+   RTL boolean (`true` for right-to-left scripts such as Arabic), and module
+   name.
 4. Run `cargo test i18n` and `cargo test --bin Tobira --offline`.
 
 The locale code, native name, and geocoder code all live in that single

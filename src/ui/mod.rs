@@ -3,8 +3,8 @@
 use std::sync::OnceLock;
 
 use rune::{
-    Align, Color, Cx, El, Icon, Pixels, TextEdit, TextStyle, Tx, col, el, icon, row, text,
-    text_input,
+    Align, Color, Cx, Direction, El, Icon, Pixels, TextEdit, TextStyle, Tx, col, el, icon, row,
+    text, text_input,
 };
 
 use crate::app::{Dialog, Route, State};
@@ -403,7 +403,7 @@ pub fn top_bar(p: Palette, title: &str, show_back: bool, show_settings: bool) ->
                     .size(42.0, 42.0)
                     .center()
                     .radius(21.0)
-                    .child(icon(&ICON_BACK, 22.0).color(p.secondary)),
+                    .child(icon(&ICON_BACK, 22.0).color(p.secondary).mirror_in_rtl()),
                 p,
                 21.0,
                 |s, tx| s.back(tx),
@@ -459,6 +459,7 @@ pub fn made_by_footer(p: Palette) -> El {
         .items_center()
         .pt(14.0)
         .pb(10.0)
+        .dir(Direction::Ltr)
         .child(text("made by ").font(FOOTER_TEXT).color(p.muted))
         .child(text("mja.moe").font(LABEL_MEDIUM).color(p.accent))
 }
@@ -565,6 +566,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
     let safe = [top, right, bottom.max(cx.keyboard_inset()), left];
     let p = palette(s.prefs.oled_black);
+    let language = crate::app::lang(s);
     let base = if s.locked {
         lock::view(s, p)
     } else {
@@ -588,7 +590,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pb(safe[2])
         .pl(safe[3])
         .child(base);
-    let mut root = el().key("app").w_full().h_full().fill(p.canvas).child(safe_area);
+    let direction = if language.is_rtl() { Direction::Rtl } else { Direction::Ltr };
+    let mut root = el()
+        .key("app")
+        .w_full()
+        .h_full()
+        .fill(p.canvas)
+        .dir(direction)
+        .lang(language.code())
+        .child(safe_area);
     if s.locked {
         return root;
     }

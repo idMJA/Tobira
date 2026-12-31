@@ -165,11 +165,12 @@ fn qr_row(st: &Strings, p: Palette) -> El {
         .child(
             col()
                 .grow(1.0)
+                .min_w(0.0)
                 .gap(2.0)
-                .child(text(st.qr_sign_in_title).font(TITLE_SMALL).color(p.text))
-                .child(text(st.qr_sign_in_subtitle).font(BODY_SMALL).color(p.secondary)),
+                .child(text(st.qr_sign_in_title).font(TITLE_SMALL).color(p.text).wrap())
+                .child(text(st.qr_sign_in_subtitle).font(BODY_SMALL).color(p.secondary).wrap()),
         )
-        .child(icon(&ICON_ARROW, 18.0).color(p.muted));
+        .child(icon(&ICON_ARROW, 18.0).color(p.muted).mirror_in_rtl());
     content
 }
 

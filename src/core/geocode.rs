@@ -32,6 +32,17 @@ fn normalize_language(lang: &str) -> &'static str {
         "fr" => "fr",
         "de" => "de",
         "ru" => "ru",
+        "tr" => "tr",
+        "vi" => "vi",
+        "pl" => "pl",
+        "it" => "it",
+        "fil" | "tl" => "fil",
+        "ja" => "ja",
+        "zh" => "zh",
+        "ko" => "ko",
+        "ar" => "ar",
+        "th" => "th",
+        "hi" => "hi",
         _ => "en",
     }
 }
@@ -194,6 +205,17 @@ mod tests {
         assert_eq!(normalize_language("en_US"), "en");
         assert_eq!(normalize_language("fr"), "fr");
         assert_eq!(normalize_language("es_ES"), "es");
+        assert_eq!(normalize_language("tr_TR"), "tr");
+        assert_eq!(normalize_language("vi_VN"), "vi");
+        assert_eq!(normalize_language("pl_PL"), "pl");
+        assert_eq!(normalize_language("it_IT"), "it");
+        assert_eq!(normalize_language("fil_PH"), "fil");
+        assert_eq!(normalize_language("ja_JP"), "ja");
+        assert_eq!(normalize_language("zh_CN"), "zh");
+        assert_eq!(normalize_language("ko_KR"), "ko");
+        assert_eq!(normalize_language("ar_SA"), "ar");
+        assert_eq!(normalize_language("th_TH"), "th");
+        assert_eq!(normalize_language("hi_IN"), "hi");
         assert_eq!(normalize_language("xx"), "en");
     }
 }

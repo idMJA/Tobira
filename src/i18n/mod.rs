@@ -10,24 +10,46 @@
 use std::sync::OnceLock;
 use rune::Pixels;
 
+mod ar_sa;
 mod de_de;
 mod en_us;
 mod es_es;
+mod fil_ph;
 mod fr_fr;
+mod hi_in;
 mod id_id;
+mod it_it;
+mod ja_jp;
+mod ko_kr;
+mod pl_pl;
 mod pt_br;
 mod ru_ru;
+mod th_th;
+mod tr_tr;
+mod vi_vn;
+mod zh_cn;
 
+pub use ar_sa::STRINGS as AR_SA;
 pub use de_de::STRINGS as DE_DE;
 pub use en_us::STRINGS as EN_US;
 pub use es_es::STRINGS as ES_ES;
+pub use fil_ph::STRINGS as FIL_PH;
 pub use fr_fr::STRINGS as FR_FR;
+pub use hi_in::STRINGS as HI_IN;
 pub use id_id::STRINGS as ID_ID;
+pub use it_it::STRINGS as IT_IT;
+pub use ja_jp::STRINGS as JA_JP;
+pub use ko_kr::STRINGS as KO_KR;
+pub use pl_pl::STRINGS as PL_PL;
 pub use pt_br::STRINGS as PT_BR;
 pub use ru_ru::STRINGS as RU_RU;
+pub use th_th::STRINGS as TH_TH;
+pub use tr_tr::STRINGS as TR_TR;
+pub use vi_vn::STRINGS as VI_VN;
+pub use zh_cn::STRINGS as ZH_CN;
 
 macro_rules! languages {
-    ($( $variant:ident => ($code:literal, $native:literal, $geo:literal, $module:ident) ),+ $(,)?) => {
+    ($( $variant:ident => ($code:literal, $native:literal, $geo:literal, $rtl:literal, $module:ident) ),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum AppLang {
             $($variant),+
@@ -58,6 +80,13 @@ macro_rules! languages {
             pub fn geo_code(self) -> &'static str {
                 match self {
                     $(Self::$variant => $geo),+
+                }
+            }
+
+            /// Whether the language is written right to left.
+            pub fn is_rtl(self) -> bool {
+                match self {
+                    $(Self::$variant => $rtl),+
                 }
             }
 
@@ -96,13 +125,24 @@ macro_rules! languages {
 }
 
 languages! {
-    EnUs => ("en_US", "English", "en", en_us),
-    IdId => ("id_ID", "Bahasa Indonesia", "id", id_id),
-    EsEs => ("es_ES", "Español", "es", es_es),
-    PtBr => ("pt_BR", "Português (Brasil)", "pt", pt_br),
-    FrFr => ("fr_FR", "Français", "fr", fr_fr),
-    DeDe => ("de_DE", "Deutsch", "de", de_de),
-    RuRu => ("ru_RU", "Русский", "ru", ru_ru),
+    EnUs => ("en_US", "English", "en", false, en_us),
+    IdId => ("id_ID", "Bahasa Indonesia", "id", false, id_id),
+    EsEs => ("es_ES", "Español", "es", false, es_es),
+    PtBr => ("pt_BR", "Português (Brasil)", "pt", false, pt_br),
+    FrFr => ("fr_FR", "Français", "fr", false, fr_fr),
+    DeDe => ("de_DE", "Deutsch", "de", false, de_de),
+    RuRu => ("ru_RU", "Русский", "ru", false, ru_ru),
+    TrTr => ("tr_TR", "Türkçe", "tr", false, tr_tr),
+    ViVn => ("vi_VN", "Tiếng Việt", "vi", false, vi_vn),
+    PlPl => ("pl_PL", "Polski", "pl", false, pl_pl),
+    ItIt => ("it_IT", "Italiano", "it", false, it_it),
+    FilPh => ("fil_PH", "Filipino", "fil", false, fil_ph),
+    JaJp => ("ja_JP", "日本語", "ja", false, ja_jp),
+    ZhCn => ("zh_CN", "简体中文", "zh", false, zh_cn),
+    KoKr => ("ko_KR", "한국어", "ko", false, ko_kr),
+    ArSa => ("ar_SA", "العربية", "ar", true, ar_sa),
+    ThTh => ("th_TH", "ไทย", "th", false, th_th),
+    HiIn => ("hi_IN", "हिन्दी", "hi", false, hi_in),
 }
 
 pub(crate) fn flag_file(bytes: &'static [u8]) -> Pixels {
@@ -607,6 +647,17 @@ mod tests {
         assert_eq!(AppLang::from_stored("fr"), Some(AppLang::FrFr));
         assert_eq!(AppLang::from_stored("de"), Some(AppLang::DeDe));
         assert_eq!(AppLang::from_stored("pt_BR"), Some(AppLang::PtBr));
+        assert_eq!(AppLang::from_stored("tr"), Some(AppLang::TrTr));
+        assert_eq!(AppLang::from_stored("vi_VN"), Some(AppLang::ViVn));
+        assert_eq!(AppLang::from_stored("pl"), Some(AppLang::PlPl));
+        assert_eq!(AppLang::from_stored("it_IT"), Some(AppLang::ItIt));
+        assert_eq!(AppLang::from_stored("fil_PH"), Some(AppLang::FilPh));
+        assert_eq!(AppLang::from_stored("ja"), Some(AppLang::JaJp));
+        assert_eq!(AppLang::from_stored("zh_CN"), Some(AppLang::ZhCn));
+        assert_eq!(AppLang::from_stored("ko"), Some(AppLang::KoKr));
+        assert_eq!(AppLang::from_stored("ar_SA"), Some(AppLang::ArSa));
+        assert_eq!(AppLang::from_stored("th"), Some(AppLang::ThTh));
+        assert_eq!(AppLang::from_stored("hi_IN"), Some(AppLang::HiIn));
         assert_eq!(AppLang::from_stored("xx_XX"), None);
         assert_eq!(AppLang::from_stored(""), None);
     }
@@ -621,9 +672,69 @@ mod tests {
     }
 
     #[test]
+    fn rtl_languages_are_marked() {
+        assert!(AppLang::ArSa.is_rtl());
+        assert!(!AppLang::EnUs.is_rtl());
+        assert!(!AppLang::HiIn.is_rtl());
+    }
+
+    #[test]
     fn every_language_has_a_valid_flag() {
         for &lang in AppLang::ALL {
             let _ = flag_pixels(lang);
+        }
+    }
+
+    #[test]
+    fn every_language_keeps_template_placeholders() {
+        for &lang in AppLang::ALL {
+            let s = strings_for(lang);
+            let templates = [
+                (s.tpl_accounts_count_many, 1),
+                (s.tpl_next_in, 1),
+                (s.tpl_flash_account_added, 1),
+                (s.tpl_account_deleted, 1),
+                (s.tpl_attention_many, 1),
+                (s.tpl_loading_page_pct, 1),
+                (s.tpl_page_load_failed, 1),
+                (s.tpl_page_http_error, 1),
+                (s.tpl_activation_rejected, 1),
+                (s.tpl_already_active, 1),
+                (s.tpl_activated, 1),
+                (s.tpl_linked_active, 1),
+                (s.tpl_linked_inactive, 2),
+                (s.tpl_enrolled_active, 1),
+                (s.tpl_enrolled_inactive, 2),
+                (s.tpl_riot_rejected, 1),
+                (s.tpl_riot_account_rejected, 1),
+                (s.tpl_enable_mfa_failed, 1),
+                (s.tpl_dns_resolve_failed, 1),
+                (s.tpl_delete_account_title, 1),
+                (s.tpl_delete_account_text, 1),
+                (s.tpl_type_to_confirm, 1),
+                (s.tpl_delete_account_cd, 1),
+                (s.tpl_backup_drive_connected_as, 1),
+                (s.tpl_backup_last_sync, 1),
+                (s.tpl_backup_local_last_backup, 1),
+                (s.tpl_backup_restore_preview_text, 3),
+                (s.tpl_backup_restore_on_device, 1),
+                (s.tpl_backup_restore_adds, 1),
+                (s.tpl_backup_restore_duplicates, 1),
+                (s.tpl_qr_location, 2),
+                (s.tpl_qr_location_place, 1),
+                (s.tpl_qr_account, 1),
+            ];
+            for (template, expected) in templates {
+                assert_eq!(
+                    template.matches("{}").count(),
+                    expected,
+                    "{lang:?} placeholder count in {template:?}"
+                );
+            }
+            assert!(s.tpl_accounts_count_one.matches("{}").count() <= 1, "{lang:?}");
+            assert!(!s.accounts_count(1).contains("{}"), "{lang:?}");
+            assert!(!s.accounts_count(2).contains("{}"), "{lang:?}");
+            assert!(s.months.iter().all(|month| !month.is_empty()), "{lang:?}");
         }
     }
 

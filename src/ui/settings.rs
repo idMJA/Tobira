@@ -88,7 +88,7 @@ pub fn view(s: &State, p: Palette) -> El {
                             .color(p.secondary),
                     ),
             )
-            .child(icon(&ICON_ARROW, 18.0).color(p.muted)),
+            .child(icon(&ICON_ARROW, 18.0).color(p.muted).mirror_in_rtl()),
         );
     body = body
         .child(crate::ui::section_label(st.preferences_section, p))
@@ -118,7 +118,7 @@ pub fn view(s: &State, p: Palette) -> El {
                         .color(p.muted),
                 ),
         )
-        .child(icon(&ICON_ARROW, 18.0).color(p.muted)),
+        .child(icon(&ICON_ARROW, 18.0).color(p.muted).mirror_in_rtl()),
     );
 
     // Backup
@@ -139,7 +139,7 @@ pub fn view(s: &State, p: Palette) -> El {
                     .child(text(st.backup_title).font(BODY_LARGE).color(p.text))
                     .child(text(st.backup_subtitle).font(BODY_SMALL).color(p.muted).wrap()),
             )
-            .child(icon(&ICON_ARROW, 18.0).color(p.muted)),
+            .child(icon(&ICON_ARROW, 18.0).color(p.muted).mirror_in_rtl()),
     );
 
     // App lock
@@ -176,7 +176,7 @@ pub fn view(s: &State, p: Palette) -> El {
                     .child(text(st.app_lock_title).font(BODY_LARGE).color(p.text))
                     .child(text(lock_sub).font(BODY_SMALL).color(p.muted).wrap()),
             )
-            .child(icon(&ICON_ARROW, 18.0).color(p.muted)),
+            .child(icon(&ICON_ARROW, 18.0).color(p.muted).mirror_in_rtl()),
         );
     if s.lock_mode.is_some() {
         lock_card = lock_card.child(hairline(p)).child(
