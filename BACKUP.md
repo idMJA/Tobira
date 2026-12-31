@@ -11,9 +11,11 @@ Both use the same password-encrypted format:
 - Payload: accounts, linked Riot sessions (SSO cookies only; device-bound access tokens, push tokens, FCM credentials and persistent message ids are never backed up) and app preferences.
 - The derived key is cached locally wrapped by a device key (`vault.key` / `backup.wrap`). On Android those device keys are wrapped by non-exportable AES-GCM keys in Android Keystore. On desktop they are stored in the OS credential store (macOS Keychain, Windows Credential Manager, or Linux Secret Service); if that store is unavailable, they remain `0600` files beside the vault. Existing plaintext desktop keys are migrated automatically on first read when the credential store is available. When App lock is enabled, both device keys are removed from those stores and wrapped inside `lock.json` under a key derived from the user's PIN or password (PBKDF2-HMAC-SHA256); the derived key is not stored. `Forget saved password` removes the cached wrapped key; the cloud/local backup files remain.
 
-## Google Drive setup (required once)
+## Google Drive setup
 
-Google Drive uses the installed-application loopback OAuth flow with PKCE and the single `drive.appdata` scope. No client id is built into the app; provide an OAuth client JSON:
+Google Drive uses the installed-application loopback OAuth flow with PKCE and the single `drive.appdata` scope. Release builds embed the desktop OAuth client supplied at build time through `TOBIRA_GOOGLE_OAUTH_JSON`, so users only need to connect their Google account from **Backup**. The project owner must have enabled the Drive API, configured the `drive.appdata` scope, and added their Google account under **Test users** while the OAuth consent screen is in Testing mode.
+
+For a different build or your own Google Cloud project, provide an OAuth client JSON that overrides the embedded one:
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create (or pick) a project.
 2. Enable **Google Drive API** (`APIs & Services → Library → Google Drive API → Enable`).
@@ -24,7 +26,8 @@ Google Drive uses the installed-application loopback OAuth flow with PKCE and th
 5. Provide the JSON to Tobira in one of these ways:
    - `TOBIRA_GOOGLE_OAUTH_JSON`: the JSON contents in an environment variable, or
    - `TOBIRA_GOOGLE_OAUTH`: path to the JSON file, or
-   - place it as `google-oauth.json` in the Rune config directory for `moe.mja.tobira` (for example `~/.config/moe.mja.tobira/google-oauth.json` on Linux).
+   - place it as `google-oauth.json` in the Rune config directory for `moe.mja.tobira` (for example `~/.config/moe.mja.tobira/google-oauth.json` on Linux), or
+   - set `TOBIRA_GOOGLE_OAUTH_JSON` when building to embed the client in the binary.
 
 Tapping **Connect Google Drive** opens the consent URL in the system browser, waits on a short-lived `127.0.0.1` loopback listener, and exchanges the code for tokens. The connected account email is read with Drive `about.get` using the same scope. The saved tokens in `drive.auth` are encrypted with the vault device key; legacy plaintext `drive.auth` files are migrated automatically when read.
 

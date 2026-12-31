@@ -23,6 +23,7 @@ pub const DRIVE_UPLOAD: &str = "https://www.googleapis.com/upload/drive/v3";
 pub const ABOUT_URL: &str = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)";
 const DEFAULT_AUTH_URI: &str = "https://accounts.google.com/o/oauth2/auth";
 const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
+const EMBEDDED_CLIENT_JSON: Option<&str> = option_env!("TOBIRA_GOOGLE_OAUTH_JSON");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DriveError {
@@ -93,18 +94,21 @@ impl OAuthClient {
         })
     }
 
-    /// Finds the OAuth client in the environment or the app's config directory.
+    /// Finds the OAuth client from the environment, the app's config directory, or the build.
     pub fn load() -> Option<Self> {
         if let Ok(text) = std::env::var("TOBIRA_GOOGLE_OAUTH_JSON") {
             if let Some(client) = Self::parse(&text) {
                 return Some(client);
             }
         }
-        Self::candidate_paths().into_iter().find_map(|path| {
-            std::fs::read_to_string(path)
-                .ok()
-                .and_then(|text| Self::parse(&text))
-        })
+        Self::candidate_paths()
+            .into_iter()
+            .find_map(|path| {
+                std::fs::read_to_string(path)
+                    .ok()
+                    .and_then(|text| Self::parse(&text))
+            })
+            .or_else(|| EMBEDDED_CLIENT_JSON.and_then(Self::parse))
     }
 
     fn candidate_paths() -> Vec<PathBuf> {
@@ -764,6 +768,17 @@ mod tests {
         assert_eq!(c.client_id, "123.apps.googleusercontent.com");
         assert_eq!(c.client_secret, "secret");
         assert!(c.auth_uri.starts_with("https://accounts.google.com"));
+    }
+
+    #[test]
+    fn parses_embedded_oauth_client_when_configured() {
+        if let Some(json) = EMBEDDED_CLIENT_JSON {
+            let c = OAuthClient::parse(json).expect("embedded OAuth client");
+            assert!(c.client_id.ends_with(".apps.googleusercontent.com"));
+            assert!(!c.client_secret.is_empty());
+            assert_eq!(c.auth_uri, DEFAULT_AUTH_URI);
+            assert_eq!(c.token_uri, DEFAULT_TOKEN_URI);
+        }
     }
 
     #[test]

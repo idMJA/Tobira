@@ -91,6 +91,7 @@ jobs:
           RUNE_ANDROID_STORE_PASS: ${{ secrets.TOBIRA_KEYSTORE_PASSWORD }}
           RUNE_ANDROID_KEY_ALIAS: ${{ secrets.TOBIRA_KEY_ALIAS }}
           RUNE_ANDROID_KEY_PASS: ${{ secrets.TOBIRA_KEY_PASSWORD }}
+          TOBIRA_GOOGLE_OAUTH_JSON: ${{ secrets.TOBIRA_GOOGLE_OAUTH_JSON }}
         run: rune android build --release --abi arm64-v8a -o dist/android
 
       - uses: actions/upload-artifact@v4
@@ -137,6 +138,8 @@ jobs:
 
       - name: Bundle Linux packages
         shell: bash
+        env:
+          TOBIRA_GOOGLE_OAUTH_JSON: ${{ secrets.TOBIRA_GOOGLE_OAUTH_JSON }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
@@ -240,7 +243,7 @@ jobs:
 
       - name: Install Rune CLI
         if: steps.cache-rune.outputs.cache-hit != 'true'
-        run: cargo install --git https://github.com/anomalyco/rune --rev "$RUNE_REV" rune-cli --locked
+        run: cargo install --git https://github.com/anomalyco/rune --rev "$env:RUNE_REV" rune-cli --locked
 
       - name: Prepare Windows code signing certificate
         id: windows-signing
@@ -273,6 +276,8 @@ jobs:
 
       - name: Bundle Windows packages
         shell: bash
+        env:
+          TOBIRA_GOOGLE_OAUTH_JSON: ${{ secrets.TOBIRA_GOOGLE_OAUTH_JSON }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
